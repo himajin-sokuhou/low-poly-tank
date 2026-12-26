@@ -2244,6 +2244,51 @@
   /* 狭い画面では「今やること」はパネル側のガイド1行に任せ、
      ナビ行は車体／砲塔ボタンに幅を回す（途中で切れた表示にしない） */
   @media (max-width:640px){#designNowDoing{display:none}}
+
+  /* ===== 空白削減：縦スマホの設計画面 =====
+     プレビューの空きを減らし、下パネルのガイド文と最初の調整項目が
+     最初から見える配分にする。下端は浮動タブバーに隠れない安全余白を取る
+     （タブバー帯が --bottom-padding で渡る場合はそちら＋8px、渡らない
+     実機でも最低104px確保してパネル下端がタブバーの上に出る） */
+  @media (orientation:portrait) and (max-width:760px){
+    #designScr{padding-bottom:max(104px,
+      calc(max(env(safe-area-inset-bottom,0px),
+        var(--bottom-padding,0px)) + 8px))}
+    #designHead{padding-bottom:2px}
+    /* 上部3段を圧縮：タイトル文字は出さず、バーは36〜40pxに抑える */
+    #designTitleRow .dt{display:none}
+    #designTitleRow{gap:5px}
+    .designHeadBtn{min-height:36px;min-width:0;padding:2px 7px;font-size:12.5px}
+    #btnDesignUndoTop{min-width:0;font-size:12.5px}
+    #designStepRow{margin-top:2px}
+    #designSteps .step{min-height:32px;padding:2px 4px}
+    #designFoot{padding:2px 8px}
+    .designNavBtn,.designTargetBtn{min-height:38px}
+    .designTargetBtn{font-size:16px}
+    #pullLockBar{margin-top:3px;padding:2px 3px 2px 10px}
+    #btnPullLock{min-height:30px}
+    #designPanelHandle{min-height:28px;padding:2px 10px}
+    #designPanelWrap #designStatsWrap{padding:2px 8px}
+    #btnDesignStatsToggle{min-height:32px}
+    #designTabs{padding:3px 6px}
+    .designTab{min-height:38px}
+    /* 上部の手順・ナビと同じ操作のタブは消す（同じボタンは1つだけ）。
+       主砲／エンジン・履帯だけは手順に無いので残す */
+    .designTab[data-design-tab="preset"],
+    .designTab[data-design-tab="structure"],
+    .designTab[data-design-tab="armor"],
+    .designTab[data-design-tab="final"]{display:none!important}
+    #designModeRow{flex:1 1 auto}
+    #designModeRow .designModeBtn{flex:1 1 0;min-height:36px;font-size:13px}
+    #designPanel{padding-top:8px;scroll-padding-top:8px}
+  }
+  @media (orientation:portrait) and (max-width:760px) and (max-height:720px){
+    .designHeadBtn{min-height:34px}
+    #designSteps .step{min-height:28px}
+    .designNavBtn,.designTargetBtn{min-height:36px}
+    .designTab{min-height:36px}
+    #designModeRow .designModeBtn{min-height:32px}
+  }
 </style>
 </head>
 <body>
@@ -18229,7 +18274,7 @@ function selectDesignTarget(target){
 }
 /* プレビュー／下パネルの配分：パネル上端のつまみを引っ張って変える。
    タップで小／中／大を順に切替。位置は画面ごと（設計／初心者／試す／最終調整）に覚える */
-var DESIGN_SPLIT_KEY="lowpolyTankDesignSplit2";
+var DESIGN_SPLIT_KEY="lowpolyTankDesignSplit3";
 var DESIGN_SPLIT_PRESETS=[34,48,62]; /* 小／中／大（パネルの大きさ） */
 var DESIGN_SPLIT_MAX=62; /* 最大でもプレビュー3割を残す上限 */
 var designSplitVh=48,designSplitGroup="design";
@@ -18240,7 +18285,7 @@ function designSplitGroupOf(){
   return "design";
 }
 function designSplitDefault(group){
-  return group==="try"?36:(group==="beginner"?52:48);
+  return group==="try"?36:56;
 }
 function designSplitSizeLab(vh){return vh<42?"\u5c0f":(vh<56?"\u4e2d":"\u5927");}
 function setDesignSplit(panelVh,save){
@@ -18253,7 +18298,12 @@ function setDesignSplit(panelVh,save){
      下げ切ってもパネル側に最低限（つまみ＋スペック＋タブ＋一覧少し）を残す */
   var H=window.innerHeight;
   var minPreviewPx=Math.ceil(H*0.30);
-  var previewPx=clamp(Math.round(H*(100-panelVh)/100-112),
+  /* 縦スマホでは上部行・下タブバー安全帯・パネル固定行の分を差し引き、
+     初期配分でもガイド文と最初の調整項目がスクロールなしで見える高さにする。
+     最大まで引っ張ってもプレビューは画面の3割以上を維持する */
+  var chromePx=window.innerWidth<=760&&window.innerHeight>=window.innerWidth
+    ?170:112;
+  var previewPx=clamp(Math.round(H*(100-panelVh)/100-chromePx),
     minPreviewPx,Math.max(minPreviewPx,H-345));
   var prev=$("designPreview");
   prev.style.flex="0 0 "+previewPx+"px";
@@ -18289,9 +18339,8 @@ function applyDesignSplitForScreen(){
   setDesignSplit(v,false);
 }
 (function initDesignSplit(){
-  var v=48;
-  try{v=parseFloat(localStorage.getItem(DESIGN_SPLIT_KEY+":design"))||
-    parseFloat(localStorage.getItem(DESIGN_SPLIT_KEY))||48;}catch(e){}
+  var v=56;
+  try{v=parseFloat(localStorage.getItem(DESIGN_SPLIT_KEY+":design"))||56;}catch(e){}
   setDesignSplit(v,false);
   var handle=$("designPanelHandle"),drag=null;
   window.addEventListener("resize",function(){
@@ -19677,25 +19726,25 @@ function previewFitDist(rect,L,W,H,pitch,reserveBottom,marginV){
   var ph=rect&&rect.height>40?rect.height:window.innerHeight*0.21;
   var pw=rect&&rect.width>60?rect.width:window.innerWidth;
   var availH=Math.max(40,ph-(reserveBottom||0));
-  /* 横は左右の回転ボタン（各50px）を避けた幅に収める */
-  var availW=Math.max(80,pw-104);
+  /* 横は左右端のボタン列に少しだけ譲り、戦車が幅いっぱいに近く見える幅に収める */
+  var availW=Math.max(80,pw-32);
   var halfV=baseFov()*Math.PI/360;
   var halfH=Math.atan(Math.tan(halfV)*window.innerWidth/
     Math.max(1,window.innerHeight));
   var diag=Math.sqrt(L*L+W*W);
   /* バウンディングボックスの投影寸法（砲身の張り出し込み）＋余白 */
-  var projW=diag*0.92+1.2;
+  var projW=diag*0.88+0.6;
   /* 縦の投影寸法：全高×cos＋奥行き半分×sin（砲塔頂部〜履帯下端のシルエット） */
   var projH=H*Math.cos(Math.max(0,pitch))+
-    diag*0.5*Math.sin(Math.max(0,pitch))+0.3;
+    diag*0.5*Math.sin(Math.max(0,pitch))+0.12;
   var distW=(projW/2)/(Math.tan(halfH)*(availW/Math.max(1,window.innerWidth)));
-  var distH=(projH*(marginV||1.12)/2)/(Math.tan(halfV)*(availH/Math.max(1,window.innerHeight)));
-  return clamp(Math.max(distW*1.12,distH),7,34); /* プレビュー室の壁(半径36)の内側 */
+  var distH=(projH*(marginV||1.04)/2)/(Math.tan(halfV)*(availH/Math.max(1,window.innerHeight)));
+  return clamp(Math.max(distW*1.04,distH),6,34); /* プレビュー室の壁(半径36)の内側 */
 }
 function designCameraDist(st){
-  /* Hは車体高のみ。砲塔頂部までの全高で距離を決め、上下15%以上の余白を取る */
+  /* Hは車体高のみ。砲塔頂部までの全高で距離を決め、余白は最小限にして大きく見せる */
   return previewFitDist($("designPreview").getBoundingClientRect(),
-    st.L,st.W,st.totalHeight,designState.pitch,0,1.12);
+    st.L,st.W,st.totalHeight,designState.pitch,0,1.04);
 }
 var DESIGN_TAB_ORDER=["preset","structure","armor","weapon","mobility","final","try"];
 var DESIGN_TAB_LABELS={preset:"土台",structure:"構造",armor:"装甲",weapon:"主砲",
@@ -22348,7 +22397,7 @@ function enterDesign(kind,tab){
     var hull=HULL_MODULES[histDraft().hull];
     designState.dist=previewFitDist($("designPreview").getBoundingClientRect(),
       hull.L,hull.W,configHeight(designState.histVeh,histDraft()),
-      designState.pitch,0,1.12);
+      designState.pitch,0,1.04);
   }else{
     var st=designStats(designState.current);
     designState.dist=designCameraDist(st);
@@ -27327,7 +27376,7 @@ function updateCamera(dt){
         var fitNow=previewFitDist(
           $("designPreview").getBoundingClientRect(),
           designState.fitDims.L,designState.fitDims.W,designState.fitDims.H,
-          designState.pitch,0,1.12);
+          designState.pitch,0,1.04);
         if(!designState.userZoom)designState.dist=fitNow;
         if(!$("designScr").classList.contains("expanded"))
           designState.fitRef=fitNow;
@@ -27346,19 +27395,37 @@ function updateCamera(dt){
       VIEWER_CENTER.z+Math.cos(camYaw)*cp*dist+panOff.z);
     var lookY=G.state==="design"&&designState.fitDims?designState.fitDims.H/2
       :(window.innerWidth<=760?-0.6:1.25);
-    /* 設計は下部パネル分だけ画面オフセットで車両を上へ寄せる */
+    /* 設計はプレビュー矩形の中心に車両が来るよう、カメラと注視点を
+       平行移動する（プレビューが画面上部にある分だけ下へずらすと
+       車両はプレビュー中央に上がって見える） */
+    var shiftX=0,shiftY=0;
+    if(camera.view&&camera.view.enabled)camera.clearViewOffset();
     if(G.state==="design"){
       var previewRect=$("designPreview").getBoundingClientRect();
       var visibleCenterY=previewRect.top+previewRect.height/2;
       var visibleCenterX=previewRect.left+previewRect.width/2;
-      var offsetY=clamp(window.innerHeight/2-visibleCenterY,-window.innerHeight*0.2,window.innerHeight*0.4);
+      var offsetY=clamp(window.innerHeight/2-visibleCenterY,-window.innerHeight*0.2,window.innerHeight*0.45);
       var offsetX=clamp(window.innerWidth/2-visibleCenterX,-window.innerWidth*0.35,window.innerWidth*0.35);
-      camera.setViewOffset(window.innerWidth,window.innerHeight,offsetX,offsetY,
-        window.innerWidth,window.innerHeight);
-    }else if(camera.view&&camera.view.enabled)camera.clearViewOffset();
-    var desiredLook=new THREE.Vector3(VIEWER_CENTER.x+panOff.x,lookY+panOff.y,VIEWER_CENTER.z+panOff.z);
-    camPos.lerp(desiredPos,1-Math.exp(-dt*14));
-    camLook.lerp(desiredLook,1-Math.exp(-dt*16));
+      var tanHalfV=Math.tan(baseFov()*Math.PI/360);
+      shiftY=(offsetY/(window.innerHeight/2))*tanHalfV*dist;
+      shiftX=(offsetX/(window.innerWidth/2))*tanHalfV*
+        (window.innerWidth/Math.max(1,window.innerHeight))*dist;
+    }
+    var rightX=Math.cos(camYaw),rightZ=-Math.sin(camYaw);
+    desiredPos.x+=rightX*shiftX;desiredPos.z+=rightZ*shiftX;
+    desiredPos.y-=shiftY;
+    var desiredLook=new THREE.Vector3(
+      VIEWER_CENTER.x+panOff.x+rightX*shiftX,
+      lookY+panOff.y-shiftY,
+      VIEWER_CENTER.z+panOff.z+rightZ*shiftX);
+    if(G.state==="design"){
+      /* 設計は即座に合わせる（入った直後・配分変更直後から
+         プレビュー中央に大きく見える） */
+      camPos.copy(desiredPos);camLook.copy(desiredLook);
+    }else{
+      camPos.lerp(desiredPos,1-Math.exp(-dt*14));
+      camLook.lerp(desiredLook,1-Math.exp(-dt*16));
+    }
     camera.position.copy(camPos);
     camera.lookAt(camLook);
     sun.position.set(VIEWER_CENTER.x-16,20,VIEWER_CENTER.z+12);
