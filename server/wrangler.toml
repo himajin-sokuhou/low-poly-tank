@@ -1,0 +1,41 @@
+name = "tank-api"
+main = "src/index.js"
+workers_dev = false
+compatibility_date = "2025-12-01"
+
+# D1: アカウント / セッション / クラウド保存 / 特典 / レート制限
+# database_id は `wrangler d1 create tank-db` の出力で置き換える（DEPLOY.md参照）
+[[d1_databases]]
+binding = "DB"
+database_name = "tank-db"
+database_id = "0bbc3215-0bdf-4a3f-866a-6bbee56cd32a"
+
+# Durable Objects: 部屋（対戦中継）とロビー（部屋一覧＋ランダムマッチングキュー）
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room", "Lobby"]
+
+[vars]
+# CORSで許可するオリジン（カンマ区切り）。本番はサイトのオリジンに絞る
+OWNER_ACCOUNT_ID = "sheng-12"
+ALLOWED_ORIGINS = "https://himajin-sokuhou.com,https://muse.ai"
+# セッション有効日数
+SESSION_DAYS = "30"
+# ランダムマッチング: 人数が足りない場合にAI補充して開始するまでの待ち時間（秒）
+MATCH_WAIT_SEC = "25"
+
+# Secrets（wrangler secret put で設定。ここには書かない）:
+#   ADMIN_SECRET  … 特典付与など管理API用
+
+# 独自ドメイン（/tank/ のパスワードゲートとは別系統）
+[[routes]]
+pattern = "tank-api.himajin-sokuhou.com"
+custom_domain = true
