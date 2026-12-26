@@ -2202,6 +2202,48 @@
     #titleMain .mainEntry.make,#titleMain .mainEntry.online{min-height:60px;font-size:20px}
     .modeCards .modeCard.sandbox{min-height:96px;font-size:26px}
   }
+
+  /* ===== 引っ張って広げても作業スペースを残す =====
+     パネル最大でもプレビューは画面の3割以上（配分JSが下限を保証）。
+     「今やること」・ガイドは1行、長い説明は畳んで作業領域を広げる */
+  #designPanelWrap{min-height:0}
+  #designNavRow{flex-wrap:nowrap}
+  #designNowDoing{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #pullHint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #pullLockText{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #designGuideLine{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    padding:4px 8px;margin:2px 0 5px}
+  #designGuideLine .stepManualBtn{float:none;margin-left:8px;min-height:30px;
+    padding:2px 10px;vertical-align:middle}
+  #designStatsSummary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  details.foldDesc{margin:2px 0 6px}
+  details.foldDesc>summary{display:flex;align-items:center;gap:8px;
+    min-height:36px;cursor:pointer;list-style:none;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  details.foldDesc>summary::-webkit-details-marker{display:none}
+  details.foldDesc>summary .foldLab{flex:1 1 auto;min-width:0;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  details.foldDesc>summary:after{content:"\8A73\3057\304F\25BC";flex:0 0 auto;
+    color:var(--amber);font-size:12.5px;font-weight:800}
+  details.foldDesc[open]>summary:after{content:"\9589\3058\308B\25B2"}
+  details.foldDesc .foldBody{margin-top:4px;line-height:1.55}
+  .designGuideLineBox.foldDesc{padding:2px 9px}
+  .designSectionDesc.foldDesc{margin-bottom:5px}
+  /* 項目の説明は1行に収め、タップで全文（ラベルで作業領域を狭くしない） */
+  .paramHead{flex-wrap:nowrap}
+  .paramName{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+  .paramDesc{flex:1 1 auto;min-width:0;display:-webkit-box;
+    -webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;
+    cursor:pointer}
+  .paramDesc.open{-webkit-line-clamp:unset;overflow:visible}
+  /* パネルを大きく引いたら上部も詰めて、増えた分はパネル側へ回す */
+  #designScr.panelLarge .designHeadBtn{min-height:34px}
+  #designScr.panelLarge #designSteps .step{min-height:30px}
+  #designScr.panelLarge .designNavBtn,
+  #designScr.panelLarge .designTargetBtn{min-height:36px}
+  /* 狭い画面では「今やること」はパネル側のガイド1行に任せ、
+     ナビ行は車体／砲塔ボタンに幅を回す（途中で切れた表示にしない） */
+  @media (max-width:640px){#designNowDoing{display:none}}
 </style>
 </head>
 <body>
@@ -2697,7 +2739,7 @@
       <button id="btnPullLock" aria-pressed="false">他を固定</button>
     </div>
     <div id="designPanelWrap">
-    <div id="designPanelHandle" role="slider" tabindex="0" aria-label="下のパネルの大きさ（引っ張る／タップで小・中・大）" aria-valuemin="28" aria-valuemax="78" aria-valuenow="54">
+    <div id="designPanelHandle" role="slider" tabindex="0" aria-label="下のパネルの大きさ（引っ張る／タップで小・中・大）" aria-valuemin="28" aria-valuemax="62" aria-valuenow="48">
       <span class="handleGrip" aria-hidden="true"></span>
       <span id="designPanelHandleLab">引っ張って広げる</span>
       <span id="designPanelSizeLab">中</span>
@@ -18188,8 +18230,9 @@ function selectDesignTarget(target){
 /* プレビュー／下パネルの配分：パネル上端のつまみを引っ張って変える。
    タップで小／中／大を順に切替。位置は画面ごと（設計／初心者／試す／最終調整）に覚える */
 var DESIGN_SPLIT_KEY="lowpolyTankDesignSplit2";
-var DESIGN_SPLIT_PRESETS=[34,54,74]; /* 小／中／大（パネルの大きさ） */
-var designSplitVh=54,designSplitGroup="design";
+var DESIGN_SPLIT_PRESETS=[34,48,62]; /* 小／中／大（パネルの大きさ） */
+var DESIGN_SPLIT_MAX=62; /* 最大でもプレビュー3割を残す上限 */
+var designSplitVh=48,designSplitGroup="design";
 function designSplitGroupOf(){
   if(designState.kind==="hist")return "hist";
   if(isBeginnerTab(designState.tab))return "beginner";
@@ -18197,27 +18240,29 @@ function designSplitGroupOf(){
   return "design";
 }
 function designSplitDefault(group){
-  return group==="try"?36:(group==="beginner"?58:54);
+  return group==="try"?36:(group==="beginner"?52:48);
 }
-function designSplitSizeLab(vh){return vh<44?"\u5c0f":(vh<64?"\u4e2d":"\u5927");}
+function designSplitSizeLab(vh){return vh<42?"\u5c0f":(vh<56?"\u4e2d":"\u5927");}
 function setDesignSplit(panelVh,save){
-  panelVh=clamp(panelVh,28,78);
+  panelVh=clamp(panelVh,28,DESIGN_SPLIT_MAX);
   designSplitVh=panelVh;
   /* パネルは残り全部を埋めて安全帯の上端まで届く（下に空きを作らない）。
-     配分はプレビュー側の basis で決める。引っ張り切るとプレビューは
-     最小64pxまで縮み、パネルが画面の大半（約75%）を占める。
+     配分はプレビュー側の basis で決める。最大まで引っ張っても
+     プレビューは画面の高さの3割以上を保ち、戦車の形と
+     リング・点が触れる大きさを残す（縮小もさせない）。
      下げ切ってもパネル側に最低限（つまみ＋スペック＋タブ＋一覧少し）を残す */
   var H=window.innerHeight;
+  var minPreviewPx=Math.ceil(H*0.30);
   var previewPx=clamp(Math.round(H*(100-panelVh)/100-112),
-    64,Math.max(150,H-345));
+    minPreviewPx,Math.max(minPreviewPx,H-345));
   var prev=$("designPreview");
-  prev.style.flex="0 1 "+previewPx+"px";
-  prev.style.minHeight=panelVh>62?"64px":"";
-  $("designScr").classList.toggle("panelLarge",panelVh>62);
+  prev.style.flex="0 0 "+previewPx+"px";
+  prev.style.minHeight=minPreviewPx+"px";
+  $("designScr").classList.toggle("panelLarge",panelVh>56);
   $("designPanelWrap").style.flex="1 1 0";
   /* 横2カラムでは左プレビューの列幅に変換する */
   document.documentElement.style.setProperty("--designCol",
-    clamp(100-panelVh,24,64)+"%");
+    clamp(100-panelVh,30,64)+"%");
   var lab=$("designPanelHandleLab"),size=$("designPanelSizeLab"),
       handle=$("designPanelHandle");
   if(lab)lab.textContent=window.innerWidth>=700&&
@@ -18240,13 +18285,13 @@ function applyDesignSplitForScreen(){
   designSplitGroup=group;
   var v=NaN;
   try{v=parseFloat(localStorage.getItem(DESIGN_SPLIT_KEY+":"+group));}catch(e){}
-  if(!(v>=28&&v<=78))v=designSplitDefault(group);
+  if(!(v>=28))v=designSplitDefault(group); /* 旧上限の保存値は最大へ丸める */
   setDesignSplit(v,false);
 }
 (function initDesignSplit(){
-  var v=54;
+  var v=48;
   try{v=parseFloat(localStorage.getItem(DESIGN_SPLIT_KEY+":design"))||
-    parseFloat(localStorage.getItem(DESIGN_SPLIT_KEY))||54;}catch(e){}
+    parseFloat(localStorage.getItem(DESIGN_SPLIT_KEY))||48;}catch(e){}
   setDesignSplit(v,false);
   var handle=$("designPanelHandle"),drag=null;
   window.addEventListener("resize",function(){
@@ -18298,6 +18343,10 @@ function applyDesignSplitForScreen(){
     if(d){ev.preventDefault();setDesignSplit(designSplitVh+d,true);}
   });
 })();
+$("designContent").addEventListener("click",function(ev){
+  var desc=ev.target.closest?ev.target.closest(".paramDesc"):null;
+  if(desc)desc.classList.toggle("open");
+});
 $("btnTargetHull").addEventListener("click",function(){selectDesignTarget("hull");});
 $("btnTargetTurret").addEventListener("click",function(){selectDesignTarget("turret");});
 $("btnDesignExpand").addEventListener("click",function(ev){
@@ -21562,6 +21611,36 @@ function syncDesignNextBar(){
     bar.onclick=null;
   }
 }
+
+/* 長いガイド・説明は1行の見出しに畳む（タップで全文）。
+   パネル内の作業領域を説明文で狭くしないための後処理 */
+function foldDesignDescriptions(){
+  var root=$("designContent");if(!root)return;
+  root.querySelectorAll(".designGuideLineBox,.designSectionDesc")
+    .forEach(function(el){
+    if(el.closest("details"))return;
+    var text=(el.textContent||"").trim();
+    var isGuide=el.classList.contains("designGuideLineBox");
+    if(!isGuide&&text.length<=44)return; /* 短い数値・注意はそのまま */
+    var head=text.split("。")[0];
+    if(head.length>60)head=head.slice(0,60);
+    var det=document.createElement("details");
+    det.className=el.className+" foldDesc";
+    var sum=document.createElement("summary");
+    if(el.id)sum.id=el.id; /* 骨格ガイドの差し替え先は見出し側 */
+    var lab=document.createElement("span");
+    lab.className="foldLab";lab.textContent=head;
+    sum.appendChild(lab);
+    var body=document.createElement("div");
+    body.className="foldBody";
+    while(el.firstChild)body.appendChild(el.firstChild);
+    det.appendChild(sum);det.appendChild(body);
+    el.parentNode.replaceChild(det,el);
+  });
+  root.querySelectorAll(".paramDesc").forEach(function(el){
+    el.title=(el.textContent||"").trim();
+  });
+}
 function renderDesignContent(){
   applyDesignSplitForScreen();
   if(DESIGN_TAB_ORDER.indexOf(designState.tab)<0&&
@@ -21571,6 +21650,7 @@ function renderDesignContent(){
      (designState.tab==="method"||isBeginnerTab(designState.tab))){
     $("designContent").innerHTML=designState.tab==="method"
       ?renderMethodContent():renderBeginnerContent(designState.tab);
+    foldDesignDescriptions();
     $("designScr").classList.toggle("tryTab",false);
     syncDesignNextBar();
     requestAnimationFrame(function(){forcePanelPaint($("designPanel"));});
@@ -21581,6 +21661,7 @@ function renderDesignContent(){
   }
   if(designState.kind==="hist"){
     $("designContent").innerHTML=renderHistContent();
+    foldDesignDescriptions();
     $("designScr").classList.toggle("tryTab",designState.tab==="try");
     syncDesignNextBar();
     requestAnimationFrame(function(){forcePanelPaint($("designPanel"));});
@@ -21829,6 +21910,7 @@ function renderDesignContent(){
       "重さあたりの力（PW）"+st.pw.toFixed(1)+"（エンジン÷重さ。大きいほど速い）。</span></div></section>";
   }
   $("designContent").innerHTML=html;
+  foldDesignDescriptions();
   syncDesignNextBar();
   $("designScr").classList.toggle("tryTab",designState.tab==="try");
   requestAnimationFrame(function(){forcePanelPaint($("designPanel"));});
