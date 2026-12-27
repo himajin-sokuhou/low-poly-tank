@@ -211,6 +211,10 @@
   .attachSelBar button.rot{min-width:52px;padding:6px 8px;border-color:var(--line);background:rgba(80,100,60,.92)}
   .attachSelBar .rotVal{min-width:64px;text-align:center;font-variant-numeric:tabular-nums}
   .attachSelBar .sizeVal{min-width:76px;text-align:center;font-variant-numeric:tabular-nums}
+  .attachPad{display:grid;grid-template-columns:repeat(3,46px);gap:4px;align-items:center}
+  .attachSelBar .attachPad button{min-height:44px;min-width:46px;padding:2px 0;font-size:14px;border-color:var(--line);background:rgba(80,100,60,.92);touch-action:none;user-select:none;-webkit-user-select:none}
+  .attachSelBar .attachPad button:active{background:rgba(255,192,77,.95);color:#23180a}
+  .attachPad .padLab{text-align:center;font-size:11.5px;font-weight:800;color:var(--dim);line-height:1.2}
   .handleDot{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin:0 2px;border:2px solid #fff3}
   .handleDot.rot{background:#ff9a3c}
   .handleDot.scl{background:#3fd68f}
@@ -6097,6 +6101,7 @@ function handleAmmoDepleted(t,sh){
   }
 }
 var DESIGN_BARRELS={
+  15:{ratio:15,penCoef:0.66,velCoef:0.83,label:"L/15（超短砲身）"},
   25:{ratio:25,penCoef:0.8,velCoef:0.9,label:"L/25（短い）"},
   40:{ratio:40,penCoef:1.0,velCoef:1.0,label:"L/40（標準）"},
   55:{ratio:55,penCoef:1.12,velCoef:1.05,label:"L/55（長い）"},
@@ -7224,33 +7229,52 @@ function skelMirrorVertex(body,ring,pt){
   var p=body.rings[ring][pt],q=body.rings[ring][5-pt];
   q[0]=Math.round(-p[0]*1000)/1000;q[1]=p[1];q[2]=p[2];
 }
-/* 骨格全体を左右対称にそろえる（左右の平均を取る） */
-function symmetrizeSkel(d){
-  function r2(v){return Math.round(v*100)/100;}
-  ["hull","turret"].forEach(function(bodyKey){
+/* 最後に動かした側（"left"/"right"）。対称へそろえるときは
+   動かした側を正として、反対側をその鏡像にする */
+function skelSideOfPt(pt){return pt<=2?"left":"right";}
+function skelNoteSide(side){
+  if(side&&(typeof designState!=="undefined")&&designState.skel)
+    designState.skel.lastSide=side;
+}
+function skelLastSide(){
+  return ((typeof designState!=="undefined")&&designState.skel&&
+    designState.skel.lastSide)||"left";
+}
+/* 骨格全体を正確な左右鏡像にそろえる。side 側を正として反対側へ写す
+   （平均は取らない）。砲塔の左右寄せ（turretPosX）は位置の設定なので
+   維持し、砲塔自体の形だけを中心軸で対称にする */
+function skelEnforceSymmetry(d,side){
+  var right=side==="right";
+  if(d.skel)["hull","turret"].forEach(function(bodyKey){
     var body=d.skel[bodyKey];
+    if(!body)return;
     body.rings.forEach(function(ring){
       for(var pt=0;pt<3;pt++){
         var a=ring[pt],b=ring[5-pt];
-        var lx=r2((a[0]-b[0])/2),y=(a[1]+b[1])/2,z=(a[2]+b[2])/2;
-        a[0]=lx;b[0]=-lx;
-        a[1]=r2(y);b[1]=r2(y);
-        a[2]=r2(z);b[2]=r2(z);
+        var src=right?b:a,dst=right?a:b;
+        dst[0]=Math.round(-src[0]*1000)/1000;
+        dst[1]=src[1];dst[2]=src[2];
       }
     });
     body.seg.forEach(function(row){
       [[0,4],[1,3]].forEach(function(pair){
-        var avg=Math.round((row[pair[0]]+row[pair[1]])/2);
-        row[pair[0]]=avg;row[pair[1]]=avg;
+        if(right)row[pair[0]]=row[pair[1]];
+        else row[pair[1]]=row[pair[0]];
       });
     });
   });
   d.mirror=true;d.skelSymmetry=true;
-  d.armor.hullRight=cloneDesign(d.armor.hullLeft);
-  d.chamfer.hullFrontRight=d.chamfer.hullFrontLeft;
-  d.chamfer.hullRearRight=d.chamfer.hullRearLeft;
-  d.chamfer.turretFrontRight=d.chamfer.turretFrontLeft;
-  d.chamfer.turretRearRight=d.chamfer.turretRearLeft;
+  if(right)d.armor.hullLeft=cloneDesign(d.armor.hullRight);
+  else d.armor.hullRight=cloneDesign(d.armor.hullLeft);
+  [["hullFrontLeft","hullFrontRight"],["hullRearLeft","hullRearRight"],
+   ["turretFrontLeft","turretFrontRight"],
+   ["turretRearLeft","turretRearRight"]].forEach(function(pair){
+    if(right)d.chamfer[pair[0]]=d.chamfer[pair[1]];
+    else d.chamfer[pair[1]]=d.chamfer[pair[0]];
+  });
+}
+function symmetrizeSkel(d,side){
+  skelEnforceSymmetry(d,side||skelLastSide());
 }
 function skelPlateById(plates,id){
   for(var i=0;i<plates.length;i++)if(plates[i].id===id)return plates[i];
@@ -7821,6 +7845,7 @@ var designState={
   /* 骨格エディタの状態（対象・編集ビュー・選択中の板と頂点・案内段階） */
   skel:{target:"hull",view:"top",selPlate:"skel_hull_front_upper",
     selVertex:{body:"hull",ring:0,pt:2},selRings:{hull:[0],turret:[0]},
+    topRingSync:false,lastSide:"left",
     lastT:{},tf:null,drag:null,guide:"pick"}
 };
 (function loadDesignState(){
@@ -8487,6 +8512,7 @@ function beginnerBaseDesign(hullPart,turretPart){
   d.addFront=0;d.addSkirt=0;d.addTurret=0;
   d.equip={sandShield:false,aaMg:false,spareTrack:false};
   d.mirror=true;d.skelSymmetry=true;
+  if(d.skel)symmetrizeSkel(d,"left");
   return sanitizeDesign(d);
 }
 function beginnerScaleShape(d,f){
@@ -8999,7 +9025,7 @@ function renderBeginnerContent(tab){
   html+="<button class='allocBtn"+(bg.gunBarrel==null?" sel":"")+
     "' data-beginner-gun='autoBar' aria-pressed='"+(bg.gunBarrel==null)+"'>"+
     "おまかせ<small>L/"+autoBar+"</small></button>";
-  [25,40,55,70].forEach(function(bar){
+  [15,25,40,55,70].forEach(function(bar){
     var bs=beginnerSolve(hullPart,turretPart,bg.cls,bg.alloc,
       {cal:bg.gunCal,bar:bar});
     var sel=bg.gunBarrel===bar;
@@ -19451,7 +19477,7 @@ function makeDragScroll(el){
   var drag=null;
   el.addEventListener("pointerdown",function(ev){
     if(ev.pointerType!=="mouse"||ev.button!==0)return;
-    if(ev.target.closest("[data-design-step],[data-engine-step],[data-design-set],[data-attach-palette],[data-skel-step],[data-skel-move],#skelCanvas,#partSkelCanvas,input,summary,details"))return;
+    if(ev.target.closest("[data-design-step],[data-engine-step],[data-design-set],[data-attach-palette],[data-attach-move],[data-skel-step],[data-skel-move],#skelCanvas,#partSkelCanvas,input,summary,details"))return;
     drag={id:ev.pointerId,y:ev.clientY,top:el.scrollTop,moved:0};
   });
   el.addEventListener("pointermove",function(ev){
@@ -19612,8 +19638,12 @@ function skelMoveVertex(dir){
     ?{x:2.2,y:[-0.1,2.0],z:3.0}:{x:2.4,y:[0.08,2.9],z:4.8};
   var step=0.05;
   function r2(v){return Math.round(v*100)/100;}
-  /* 複数選択中は、選んだ輪の同じ番号の点が一緒に動く */
-  skelSelRings(sk.target).forEach(function(ri){
+  /* 上面図はリング同時ON=全リング／OFF=選択中の1本だけ。
+     側面図・正面図の複数選択中は、選んだ輪の同じ番号の点が一緒に動く */
+  var moveRings=(typeof skelTopDragRings==="function"
+    ?skelTopDragRings(body,sk.view,sk.topRingSync,sv.ring):null)||
+    skelSelRings(sk.target);
+  moveRings.forEach(function(ri){
     var p=body.rings[ri][sv.pt];
     if(dir==="left"){
       if(sk.view==="front")p[0]=r2(clamp(p[0]+step,-lim.x,lim.x));
@@ -19631,6 +19661,9 @@ function skelMoveVertex(dir){
     }
     if(d.skelSymmetry)skelMirrorVertex(body,ri,sv.pt);
   });
+  /* 対称ONでは動かした側を正に、全体を正確な鏡像へそろえる */
+  skelNoteSide(skelSideOfPt(sv.pt));
+  if(d.skelSymmetry)skelEnforceSymmetry(d,skelSideOfPt(sv.pt));
   d.skelEdited=true;
   designState.skel.guide="move";
   updateSkelGuide();
@@ -20160,13 +20193,20 @@ function attachPaletteHtml(){
     var selMount=attachMountOf(selItem)==="turret"
       ?"砲塔付け（砲塔と一緒に回る）":"車体付け（車体に固定）";
     html+="<div class='attachSelBar'><span>選択中："+label+"・"+selMount+
-      "（3Dでドラッグして移動）</span>"+
+      "（ドラッグか十字ボタンで移動）</span>"+
       "<button class='rot' data-attach-rot='-15' aria-label='向きを左へ15度回す'>◀</button>"+
       "<span class='rotVal'>向き "+selRot+"°</span>"+
       "<button class='rot' data-attach-rot='15' aria-label='向きを右へ15度回す'>▶</button>"+
       "<button class='rot' data-attach-size='-0.1' aria-label='小さくする'>−</button>"+
       "<span class='sizeVal'>大きさ ×"+selSize.toFixed(2)+"</span>"+
-      "<button class='rot' data-attach-size='0.1' aria-label='大きくする'>＋</button>";
+      "<button class='rot' data-attach-size='0.1' aria-label='大きくする'>＋</button>"+
+      "<span class='attachPad' role='group' aria-label='十字ボタンで少しずつ移動（長押しで連続）'>"+
+      "<span></span><button data-attach-move='front' aria-label='前へ少し移動（長押しで連続）'>▲前</button><span></span>"+
+      "<button data-attach-move='left' aria-label='左へ少し移動（長押しで連続）'>◀左</button>"+
+      "<span class='padLab'>微調整</span>"+
+      "<button data-attach-move='right' aria-label='右へ少し移動（長押しで連続）'>右▶</button>"+
+      "<span></span><button data-attach-move='back' aria-label='後ろへ少し移動（長押しで連続）'>▼後</button><span></span>"+
+      "</span>";
     if(sel.kind==="mg"){
       var selTilt=selItem?(selItem.tilt||0):0;
       html+="<button class='rot' data-attach-tilt='-5' aria-label='傾きを下げる'>傾き−</button>"+
@@ -21746,6 +21786,21 @@ function skelRingName(body,ri){
   return ri===0?"前の輪":
     (ri===body.rings.length-1?"後ろの輪":"真ん中の輪"+(body.rings.length>3?ri:""));
 }
+/* 上面図だけの「リング同時」：ONでは前後のリング（標準3本）を
+   間隔を保ったまま一緒に前後へ動かす。側面図・正面図の複数選択
+   （selRings）とは別物で、そちらの選択は書き換えない */
+function skelTopSyncRings(body,view,sync){
+  if(view!=="top"||!sync||!body)return null;
+  return body.rings.map(function(ring,ri){return ri;});
+}
+/* 上面図で動かすリングの集合。ON=全リング、OFF=掴んだ／選択中の
+   1本だけ（側面図・正面図の複数選択は参照も変更もしない）。
+   上面図以外では null を返し、従来の複数選択に任せる */
+function skelTopDragRings(body,view,sync,singleRi){
+  if(view!=="top"||!body)return null;
+  if(sync)return body.rings.map(function(ring,ri){return ri;});
+  return [clamp(singleRi||0,0,body.rings.length-1)];
+}
 /* リングの複数選択（最大3本）。チップをタップで選び足し／外し、
    選んだ輪は間隔を保ったまま一緒に動く。車体・砲塔ごとに保持 */
 var SKEL_SEL_RING_MAX=3;
@@ -21851,7 +21906,11 @@ function setSkelSymmetry(on){
   if(on){
     symmetrizeSkel(d);
     d.skelEdited=true;
-    designState.msg="左右対称ONにした。左右をそろえたので、点や板を変えると反対側も同じになる。";
+    designState.msg="左右対称ONにした。"+
+      (skelLastSide()==="right"?"右":"左")+
+      "側に合わせて鏡像へそろえた。点や板を変えると反対側も正確に同じになる。"+
+      (Math.abs(d.turretPosX||0)>=0.01
+        ?"砲塔の寄せ位置はそのまま。":"");
   }else{
     d.skelSymmetry=false;d.mirror=false;
     designState.msg="左右対称OFFにした。左右を別々に編集できる。重さが偏ると曲がりにくくなる。";
@@ -21929,6 +21988,19 @@ function renderSkelEditor(d,st,phase){
     "<button class='skelSegBtn"+(sk.view==="side"?" sel":"")+"' data-skel-view='side'>側面図（横から）</button>"+
     "<button class='skelSegBtn"+(sk.view==="front"?" sel":"")+"' data-skel-view='front'>正面図（前から）</button>"+
     "</div>";
+  if(sk.view==="top"){
+    /* 上面図だけ：リングを一緒に前後へ動かすかどうか */
+    html+="<div class='symRow' role='group' aria-label='上面図でリングを一緒に動かす'>"+
+      "<span class='symLab'>リング同時</span>"+
+      "<button class='symBtn"+(sk.topRingSync?" sel":"")+
+        "' data-skel-top-sync='on' aria-pressed='"+
+        (sk.topRingSync?"true":"false")+"'>ON<small>"+
+        targetBody.rings.length+"本一緒に前後</small></button>"+
+      "<button class='symBtn"+(!sk.topRingSync?" sel":"")+
+        "' data-skel-top-sync='off' aria-pressed='"+
+        (!sk.topRingSync?"true":"false")+"'>OFF<small>選んだ輪だけ</small></button>"+
+      "</div>";
+  }
   html+="<div class='skelZoomRow' role='group' aria-label='図の縮尺'>"+
     "<span class='zoomLab'>縮尺 "+Math.round((sk.zoom||1)*100)+"%</span>"+
     "<button data-skel-zoom='in' aria-label='図を拡大'>＋ 寄る</button>"+
@@ -21947,14 +22019,18 @@ function renderSkelEditor(d,st,phase){
     "<button class='skelSegBtn' data-skel-action='delRing' "+
       (targetBody.rings.length<=2?"disabled":"")+">リングを削除</button>"+
     "<button class='skelSegBtn' data-skel-action='ringF'>"+
-      (skelSelRings(sk.target).length>1
-        ?"選んだ"+skelSelRings(sk.target).length+"本を前へ 0.1m"
-        :"選んだ輪を前へ 0.1m（いま"+
-          skelRingZText(targetBody,sk.selVertex.ring)+"）")+"</button>"+
+      ((sk.view==="top"&&sk.topRingSync)
+        ?"リング"+targetBody.rings.length+"本を一緒に前へ 0.1m"
+        :((sk.view!=="top"&&skelSelRings(sk.target).length>1)
+          ?"選んだ"+skelSelRings(sk.target).length+"本を前へ 0.1m"
+          :"選んだ輪を前へ 0.1m（いま"+
+            skelRingZText(targetBody,sk.selVertex.ring)+"）"))+"</button>"+
     "<button class='skelSegBtn' data-skel-action='ringB'>"+
-      (skelSelRings(sk.target).length>1
-        ?"選んだ"+skelSelRings(sk.target).length+"本を後ろへ 0.1m"
-        :"選んだ輪を後ろへ 0.1m")+"</button>"+
+      ((sk.view==="top"&&sk.topRingSync)
+        ?"リング"+targetBody.rings.length+"本を一緒に後ろへ 0.1m"
+        :((sk.view!=="top"&&skelSelRings(sk.target).length>1)
+          ?"選んだ"+skelSelRings(sk.target).length+"本を後ろへ 0.1m"
+          :"選んだ輪を後ろへ 0.1m"))+"</button>"+
     "</div>";
   /* 輪（前／真ん中／後ろ）と点の番号ボタン。
      輪チップはタップで最大3本まで一緒に選べる（橙＝選択中） */
@@ -22266,11 +22342,17 @@ function setSkelPlateThicknessOn(d,id,value){
   else if(p.cap)d.skel[p.body].cap[p.cap]=value;
   else{
     d.skel[p.body].seg[p.seg][p.edge]=value;
-    /* 左右対称ON：反対側の対応面も同じ厚さにする */
+    /* 左右対称ON：反対側の対応面も同じ厚さにし、形も正確な鏡像へ */
     if(d.skelSymmetry){
       var me=SKEL_EDGE_MIRROR[p.edge];
       if(me!==p.edge)d.skel[p.body].seg[p.seg][me]=value;
     }
+  }
+  if(d.skelSymmetry){
+    var edgeSide=(p.edge===0||p.edge===1)?"left"
+      :((p.edge===3||p.edge===4)?"right":null);
+    skelNoteSide(edgeSide);
+    skelEnforceSymmetry(d,edgeSide||skelLastSide());
   }
   d.skelEdited=true;
   return true;
@@ -22417,7 +22499,10 @@ function skelRingAction(action){
       :action==="grow"?"を大きくした。":"を小さくした。")+
       "重量と判定に反映される。";
   }else if(action==="ringF"||action==="ringB"){
-    var selRings=skelSelRings(sk.target);
+    /* 上面図はリング同時ON=全リング／OFF=選択中の1本だけ
+       （複数選択は参照も変更もしない） */
+    var selRings=skelTopDragRings(body,sk.view,sk.topRingSync,
+      sk.selVertex.ring)||skelSelRings(sk.target);
     var dz2=action==="ringF"?0.1:-0.1;
     var zLim=sk.target==="turret"?3.0:4.8;
     /* 選択外の隣の輪との間隔0.2mを保って、選んだ輪を一緒に0.1mずつ */
@@ -22469,6 +22554,8 @@ function skelRingAction(action){
     }
   }
   if(!ok){designState.undo.pop();return;}
+  if(designState.current.skelSymmetry)
+    skelEnforceSymmetry(designState.current,skelLastSide());
   designState.current.skelEdited=true;
   saveDesignState();
   var scroll=$("designPanel").scrollTop;
@@ -22726,11 +22813,14 @@ function skelCanvasDown(ev){
     pushDesignUndo();
     sk.selVertex={body:sk.target,ring:ringBest,pt:sk.selVertex.pt};
     sk.guide="move";updateSkelGuide();
-    /* 選択中の輪を掴んだら一緒に動く。選択外ならその輪だけ */
-    var dragRings=(!pullLockOn&&
+    /* 上面図はリング同時ON=全リング／OFF=掴んだ1本だけ。
+       側面図・正面図は従来通り、選択中の輪を掴んだら一緒に動く */
+    var topRings=pullLockOn?null
+      :skelTopDragRings(body,sk.view,sk.topRingSync,ringBest);
+    var dragRings=topRings||((!pullLockOn&&
       skelSelRings(sk.target).indexOf(ringBest)>=0)
-      ?skelSelRings(sk.target).slice():[ringBest];
-    if(dragRings.length===1){
+      ?skelSelRings(sk.target).slice():[ringBest]);
+    if(dragRings.length===1&&sk.view!=="top"){
       if(!sk.selRings)sk.selRings={hull:[0],turret:[0]};
       sk.selRings[sk.target]=[ringBest];
     }
@@ -22761,12 +22851,16 @@ function skelCanvasDown(ev){
   }
   pushDesignUndo();
   sk.selVertex={body:sk.target,ring:best.ring,pt:best.pt};
+  skelNoteSide(skelSideOfPt(best.pt));
   sk.guide="move";updateSkelGuide();
-  /* 選択中の輪の点を掴んだら、同じ番号の点が一緒に動く */
-  var vDragRings=(!pullLockOn&&
+  /* 上面図はリング同時ON=全リングの同じ点／OFF=掴んだ輪の点だけ。
+     側面図・正面図は選択中の輪の点を掴んだら同じ番号の点が一緒に動く */
+  var vTopRings=pullLockOn?null
+    :skelTopDragRings(body,sk.view,sk.topRingSync,best.ring);
+  var vDragRings=vTopRings||((!pullLockOn&&
     skelSelRings(sk.target).indexOf(best.ring)>=0)
-    ?skelSelRings(sk.target).slice():[best.ring];
-  if(vDragRings.length===1){
+    ?skelSelRings(sk.target).slice():[best.ring]);
+  if(vDragRings.length===1&&sk.view!=="top"){
     if(!sk.selRings)sk.selRings={hull:[0],turret:[0]};
     sk.selRings[sk.target]=[best.ring];
   }
@@ -22809,9 +22903,8 @@ function skelCanvasMove(ev){
         p[0]=Math.round(clamp(sp[0]+dxF,-limF.x,limF.x)*100)/100;
         p[1]=Math.round(clamp(sp[1]+dyF,limF.y[0],limF.y[1])*100)/100;
       });
-      if(d.skelSymmetry)
-        for(var ptF=0;ptF<3;ptF++)skelMirrorVertex(bodyF,ri,ptF);
     });
+    if(d.skelSymmetry)skelEnforceSymmetry(d,skelLastSide());
     d.skelEdited=true;
     sk.drag.moved=Math.abs(dxF)>0.005||Math.abs(dyF)>0.005;
     drawSkelCanvas();
@@ -22839,6 +22932,7 @@ function skelCanvasMove(ev){
         p[2]=Math.round((sk.drag.startZsMap[ri][i]+dz)*100)/100;
       });
     });
+    if(d.skelSymmetry)skelEnforceSymmetry(d,skelLastSide());
     d.skelEdited=true;
     sk.drag.moved=Math.abs(dz)>0.005;
     drawSkelCanvas();
@@ -22878,6 +22972,8 @@ function skelCanvasMove(ev){
     q[2]=r2(clamp(sp[2]+delta[2],-lim.z,lim.z));
     if(d.skelSymmetry)skelMirrorVertex(body3,ri,sk.drag.pt);
   });
+  if(d.skelSymmetry)
+    skelEnforceSymmetry(d,skelSideOfPt(sk.drag.pt));
   d.skelEdited=true;
   sk.drag.moved=true;
   drawSkelCanvas();
@@ -23302,7 +23398,7 @@ function renderDesignContent(){
       segButtons("caliber",Object.keys(DESIGN_GUNS).map(function(k){
         return {value:k,label:k+"mm"};
       }),d.caliber,false),false);
-    html+=paramRow("barrel","砲身の長さ","長いほど貫通力と初速が上がる。見た目の砲身も長くなる",
+    html+=paramRow("barrel","砲身の長さ","長いほど貫通力と初速が上がる。超短砲身L/15は貫通が下がる代わりに軽い。見た目の砲身も変わる",
       segButtons("barrel",Object.keys(DESIGN_BARRELS).map(function(k){
         return {value:k,label:DESIGN_BARRELS[k].label};
       }),d.barrel,false),false);
@@ -23412,6 +23508,7 @@ function rebuildDesignPreview(){
   /* 長押し連続中はプレビュー再構築を止め、離したときに1回だけ作り直す */
   if((typeof designHold!=="undefined"&&designHold.interval)||
      (typeof skelHold!=="undefined"&&skelHold.interval)||
+     (typeof attachMoveHold!=="undefined"&&attachMoveHold.interval)||
      (typeof skelMoveHold!=="undefined"&&skelMoveHold.interval)){
     designRebuildDeferred=true;return;
   }
@@ -23602,7 +23699,7 @@ function parseTankPreset(text){
   if(["box","cast","none"].indexOf(tur.type)<0)
     return {error:"砲塔の形（turret.type）が違うみたい。box・cast・none のどれかにしてね。"};
   if(!DESIGN_GUNS[gun.caliber]||!DESIGN_BARRELS[gun.length])
-    return {error:"砲の項目が違うみたい。口径は37/47/57/75/88/105/122/150、長さは25/40/55/70から選んでね。"};
+    return {error:"砲の項目が違うみたい。口径は37/47/57/75/88/105/122/150、長さは15/25/40/55/70から選んでね。"};
   if(obj.tracks!==undefined&&!DESIGN_TRACKS[obj.tracks])
     return {error:"履帯（tracks）が違うみたい。narrow・standard・wide のどれかにしてね。"};
   var mantletType=obj.mantletType!==undefined?obj.mantletType
@@ -23745,10 +23842,8 @@ function designStepOnce(path,dir){
     d.trackShape=trackShapeOf(d);
     d.trackShape[path.split(".")[1]]=next;
   }else d[path]=next;
-  /* 砲塔を左右へ寄せるのは非対称配置：左右対称モードは自動でOFF */
-  if(path==="turretPosX"&&Math.abs(next)>0.001){
-    d.mirror=false;d.skelSymmetry=false;
-  }
+  /* 砲塔の左右寄せは位置の設定。左右対称モードはそのまま保ち、
+     車体と砲塔自体の形は対称のまま（寄せ位置だけ非対称になる） */
   if(d.skelEdited){
     /* 骨格が正：かんたんの編集は骨格へ差分反映し、形を持ち越す */
     syncParamEditToSkel(d,path,value,next);
@@ -23757,6 +23852,15 @@ function designStepOnce(path,dir){
     if(d.mirror&&path==="armor.hullLeft.slope")
       syncParamEditToSkel(d,"armor.hullRight.slope",value,next);
   }else if(d.mode!=="skel"&&path!=="engineHp")d.skelEdited=false;
+  /* 対称ONでは、編集した側を正に骨格を正確な鏡像へそろえる */
+  if(d.mirror&&d.skel){
+    var stepSide=(path.indexOf("hullRight")>=0||
+      path.indexOf("Right")>=0)?"right"
+      :((path.indexOf("hullLeft")>=0||path.indexOf("Left")>=0)
+        ?"left":skelLastSide());
+    skelNoteSide(stepSide);
+    skelEnforceSymmetry(d,stepSide);
+  }
   designState.current=sanitizeDesign(d);
   var after=designStats(designState.current);
   designState.msg=designPlainResult(path,before,after);
@@ -23780,7 +23884,8 @@ function designSetValue(path,value){
   else if(path==="mirror"){
     d.mirror=value==="on";
     d.skelSymmetry=d.mirror;
-    if(d.mirror){symmetrizeSkel(d);d.turretPosX=0;}
+    /* 砲塔の寄せ位置は維持し、形だけ対称にそろえる */
+    if(d.mirror)symmetrizeSkel(d);
   }
   else if(path==="caliber")d.caliber=+value;
   else if(path==="barrel")d.barrel=+value;
@@ -24559,6 +24664,67 @@ function tiltAttachSel(delta){
   refreshAttachPanel("機銃"+(sel.index+1)+"の傾きを"+next+"°にした。"+
     "固定機銃はこの向きを中心に首を振る。");
 }
+/* 十字ボタンで選択中パーツを少しずつ移動（前後・左右、5cm刻み）。
+   ドラッグ移動は従来通りで、こちらは微調整用 */
+function attachNudgeItem(item,dir,step){
+  var s=step||0.05;
+  function r3(v){return Math.round(v*1000)/1000;}
+  if(dir==="front")item.z=r3(clamp(item.z+s,-4.6,4.6));
+  else if(dir==="back")item.z=r3(clamp(item.z-s,-4.6,4.6));
+  else if(dir==="left")item.x=r3(clamp(item.x-s,-2.6,2.6));
+  else if(dir==="right")item.x=r3(clamp(item.x+s,-2.6,2.6));
+  return item;
+}
+/* 定位置のパーツ（座標なし）は、いま表示されている位置を座標化してから動かす */
+function attachSeedPos(sel,item){
+  if(isFinite(item.x)&&isFinite(item.y)&&isFinite(item.z))return true;
+  var model=designState.model;
+  var found=model&&model.attachMeshes?model.attachMeshes.filter(function(a){
+    return a.kind===sel.kind&&a.index===sel.index;})[0]:null;
+  if(!found)return false;
+  var p=found.group.position;
+  var mount=found.mount||attachMountOf(item);
+  item.x=Math.round(p.x*1000)/1000;
+  item.y=Math.round(p.y*1000)/1000;
+  item.z=Math.round(p.z*1000)/1000;
+  if(mount==="turret"&&model.turret){
+    item.x=Math.round((item.x+model.turret.position.x)*1000)/1000;
+    item.y=Math.round((item.y+model.turret.position.y)*1000)/1000;
+    item.z=Math.round((item.z+model.turret.position.z)*1000)/1000;
+  }
+  item.mount=mount;
+  if(sel.kind!=="sub"&&isFinite(found.baseRy))item.ry=found.baseRy;
+  if(sel.kind==="mg")delete item.pos;
+  return true;
+}
+function moveAttachSel(dir){
+  var sel=designState.attachSel;
+  if(!sel)return false;
+  var arr=attachArrOf(sel.kind);
+  var item=arr[sel.index];
+  if(!item||!attachSeedPos(sel,item))return false;
+  var bx=item.x,bz=item.z;
+  attachNudgeItem(item,dir,0.05);
+  if(item.x===bx&&item.z===bz)return false;
+  writeAttachData(sel.kind,arr);
+  rebuildDesignPreview();
+  return true;
+}
+var attachMoveHold={timer:null,interval:null,dir:null,moved:false};
+function stopAttachMoveHold(){
+  if(attachMoveHold.timer)clearTimeout(attachMoveHold.timer);
+  if(attachMoveHold.interval)clearInterval(attachMoveHold.interval);
+  attachMoveHold.timer=attachMoveHold.interval=null;
+  if(designRebuildDeferred){designRebuildDeferred=false;rebuildDesignPreview();}
+  if(attachMoveHold.moved){
+    attachMoveHold.moved=false;
+    var sel=designState.attachSel;
+    if(sel)refreshAttachPanel(attachLabelOf(sel.kind)+(sel.index+1)+
+      "を動かした。ドラッグでも十字ボタンでも移動できる。");
+  }
+}
+window.addEventListener("pointerup",stopAttachMoveHold);
+window.addEventListener("pointercancel",stopAttachMoveHold);
 /* ---- 選択中パーツのその場ハンドル（橙=回転／緑=大きさ） ----
    リングとハンドルはパーツと同じ親（車体/砲塔）に置くので、
    砲塔を回してもパーツと一緒に付いてくる */
@@ -25029,10 +25195,12 @@ function pullApplyToDesign(d,grab,value){
   if(!d.skel)return 0;
   var body=d.skel[grab.body];
   if(!body)return 0;
-  var symmetry=!!d.skelSymmetry,applied=0;
+  var symmetry=!!d.skelSymmetry,applied=0,movedSide=null;
   if(grab.kind==="face"){
     var plate=skelPlateById(pullPlatesOf(d,d.skel),grab.plateId);
     if(!plate||plate.mantlet)return 0;
+    movedSide=(plate.edge===0||plate.edge===1)?"left"
+      :((plate.edge===3||plate.edge===4)?"right":null);
     var axis=(grab.axis||plate.normal).slice();
     var centerPlate=!!plate.cap||plate.edge===2||plate.edge===5;
     if(symmetry&&centerPlate){
@@ -25069,6 +25237,7 @@ function pullApplyToDesign(d,grab,value){
       });
     });
   }else if(grab.kind==="vertex"){
+    movedSide=skelSideOfPt(grab.pt);
     var delta=[clamp(value[0],-1.8,1.8),clamp(value[1],-1.8,1.8),
                clamp(value[2],-1.8,1.8)];
     var len=Math.hypot(delta[0],delta[1],delta[2]);
@@ -25083,6 +25252,10 @@ function pullApplyToDesign(d,grab,value){
       if(symmetry)skelMirrorVertex(body,ri,grab.pt);
     });
   }
+  /* 対称ONでは、動かした側を正に全体を正確な鏡像へそろえる
+     （同じ量だけ反対側を動かすだけだと既存の非対称が残るため） */
+  skelNoteSide(movedSide);
+  if(symmetry)skelEnforceSymmetry(d,movedSide||skelLastSide());
   d.skelEdited=true;
   return applied;
 }
@@ -26392,6 +26565,28 @@ $("designContent").addEventListener("pointerdown",function(ev){
     activateDesignSelect(selBtn);
     return;
   }
+  var attachMoveBtn=ev.target.closest("[data-attach-move]");
+  if(attachMoveBtn){
+    ev.preventDefault();
+    stopAttachMoveHold();
+    var aDir=attachMoveBtn.dataset.attachMove;
+    pushAttachUndo();
+    if(!moveAttachSel(aDir)){
+      if(designState.kind==="hist")designState.histUndo.pop();
+      else designState.undo.pop();
+      return;
+    }
+    attachMoveHold.dir=aDir;attachMoveHold.moved=true;
+    var aTicks=0;
+    attachMoveHold.timer=setTimeout(function(){
+      attachMoveHold.interval=setInterval(function(){
+        aTicks++;
+        var n=aTicks>18?3:(aTicks>8?2:1);
+        for(var i=0;i<n;i++)moveAttachSel(aDir);
+      },110);
+    },380);
+    return;
+  }
   var moveBtn=ev.target.closest("[data-skel-move]");
   if(moveBtn){
     ev.preventDefault();
@@ -26514,6 +26709,20 @@ $("designContent").addEventListener("click",function(ev){
   var attachRotBtn=ev.target.closest("[data-attach-rot]");
   if(attachRotBtn){
     rotateAttachSel(+attachRotBtn.dataset.attachRot||0);return;
+  }
+  var attachMoveClick=ev.target.closest("[data-attach-move]");
+  if(attachMoveClick){
+    /* ポインタ操作は pointerdown 側で処理済み。キーボードだけここで */
+    if(ev.detail===0){
+      pushAttachUndo();
+      if(moveAttachSel(attachMoveClick.dataset.attachMove)){
+        var selMv=designState.attachSel;
+        refreshAttachPanel(attachLabelOf(selMv.kind)+(selMv.index+1)+
+          "を動かした。");
+      }else if(designState.kind==="hist")designState.histUndo.pop();
+      else designState.undo.pop();
+    }
+    return;
   }
   var attachSizeBtn=ev.target.closest("[data-attach-size]");
   if(attachSizeBtn){
@@ -26884,6 +27093,23 @@ $("designContent").addEventListener("click",function(ev){
   }
   var symBtn=ev.target.closest("[data-skel-symmetry]");
   if(symBtn){setSkelSymmetry(symBtn.dataset.skelSymmetry==="on");return;}
+  var topSyncBtn=ev.target.closest("[data-skel-top-sync]");
+  if(topSyncBtn){
+    var skTs=designState.skel;
+    skTs.topRingSync=topSyncBtn.dataset.skelTopSync==="on";
+    var bodyTs=designState.current.skel
+      ?designState.current.skel[skTs.target]:null;
+    designState.msg=skTs.topRingSync
+      ?"上面図のリング同時ON。リングを前後に動かすと"+
+        (bodyTs?bodyTs.rings.length:3)+
+        "本とも間隔を保って一緒に動く。"
+      :"上面図のリング同時OFF。選んだ輪だけが動く。";
+    var scTs=$("designPanel").scrollTop;
+    renderDesignContent();
+    $("designPanel").scrollTop=scTs;
+    drawSkelCanvas();
+    return;
+  }
   var easyBtn=ev.target.closest("[data-easy-part]");
   if(easyBtn&&!easyBtn.disabled){selectEasyPart(easyBtn.dataset.easyPart);return;}
   var plateBtn=ev.target.closest("[data-skel-plate]");
@@ -27545,6 +27771,83 @@ function runDesignTests(){
     symPlateOff.skel.hull.seg[0][3]===rightBefore,
     "ON左上"+symPlate.skel.hull.seg[0][1]+"mm 右上"+symPlate.skel.hull.seg[0][3]+
     "mm／OFF右上"+symPlateOff.skel.hull.seg[0][3]+"mm（元のまま）");
+  /* 非対称な車体でも、対称ONで面を引くと動かした側を正に正確な鏡像になる。
+     砲塔の寄せ位置は維持され、砲塔自体の形だけ対称になる */
+  function skelIsExactMirror(d){
+    return ["hull","turret"].every(function(bk){
+      return d.skel[bk].rings.every(function(ring){
+        return [0,1,2].every(function(pt){
+          var a=ring[pt],b=ring[5-pt];
+          return Math.abs(a[0]+b[0])<0.001&&
+            Math.abs(a[1]-b[1])<0.001&&Math.abs(a[2]-b[2])<0.001;
+        });
+      });
+    });
+  }
+  var asymFix=cloneDesign(skelChiha);
+  asymFix.skelSymmetry=true;asymFix.turretPosX=-0.22;
+  asymFix.skel.hull.rings[0][3]=[0.91,1.31,1.77];
+  asymFix.skel.hull.rings[1][4]=[1.22,0.66,0.11];
+  asymFix.skel.turret.rings[0][3]=[0.77,0.51,0.93];
+  pullApplyToDesign(asymFix,{kind:"face",body:"hull",
+    plateId:"skel_hull_s0_left_upper"},0.15);
+  chk("左右対称ON 非対称な車体も面引っ張りで正確な鏡像・砲塔寄せ維持",
+    skelIsExactMirror(asymFix)&&asymFix.turretPosX===-0.22,
+    "鏡像"+(skelIsExactMirror(asymFix)?"一致":"不一致")+
+    " 砲塔寄せ"+asymFix.turretPosX+"m（維持）");
+  var asymRight=cloneDesign(skelChiha);
+  asymRight.skel.hull.rings[0][3]=[0.88,1.44,1.66];
+  symmetrizeSkel(asymRight,"right");
+  var asymRightL=asymRight.skel.hull.rings[0][2];
+  chk("左右対称ONへ切替 右を正にすると左が右の鏡像になる（平均でない）",
+    Math.abs(asymRightL[0]+0.88)<0.001&&
+    Math.abs(asymRightL[1]-1.44)<0.001&&
+    Math.abs(asymRightL[2]-1.66)<0.001&&skelIsExactMirror(asymRight),
+    "左上["+asymRightL.map(function(v){return v.toFixed(2);}).join(",")+"]");
+  /* 装飾の十字ボタン移動（5cm刻み・範囲内） */
+  var nudgeItem={x:0.10,y:1.20,z:0.30};
+  attachNudgeItem(nudgeItem,"front");attachNudgeItem(nudgeItem,"left");
+  attachNudgeItem(nudgeItem,"back");attachNudgeItem(nudgeItem,"right");
+  attachNudgeItem(nudgeItem,"right");
+  chk("装飾・十字ボタン 前後左右へ5cmずつ移動できる",
+    Math.abs(nudgeItem.x-0.15)<0.001&&Math.abs(nudgeItem.z-0.30)<0.001,
+    "x"+nudgeItem.x.toFixed(2)+" z"+nudgeItem.z.toFixed(2));
+  /* 上面図のリング同時：上面図ONだけ全リング、側面図では効かない */
+  var topSyncBody=cloneDesign(skelChiha).skel.hull;
+  var topSyncOn=skelTopSyncRings(topSyncBody,"top",true);
+  var topSyncOff=skelTopSyncRings(topSyncBody,"top",false);
+  var topSyncSide=skelTopSyncRings(topSyncBody,"side",true);
+  var topSyncZ0=topSyncBody.rings.map(function(ring,ri){
+    return skelRingZ(topSyncBody,ri);});
+  topSyncOn.forEach(function(ri){
+    topSyncBody.rings[ri].forEach(function(p){p[2]+=0.2;});
+  });
+  var topSyncMoved=topSyncBody.rings.every(function(ring,ri){
+    return Math.abs(skelRingZ(topSyncBody,ri)-topSyncZ0[ri]-0.2)<0.001;
+  });
+  var topDragOff=skelTopDragRings(topSyncBody,"top",false,1);
+  var topDragSide=skelTopDragRings(topSyncBody,"side",false,1);
+  chk("上面図・リング同時 ONで全リング同量移動／OFFは1本だけ・側面図は複数選択",
+    topSyncOn.length===topSyncBody.rings.length&&topSyncMoved&&
+    topSyncOff===null&&topSyncSide===null&&
+    topDragOff.length===1&&topDragOff[0]===1&&topDragSide===null,
+    "同時ON "+topSyncOn.length+"本が+0.20m（間隔維持）／OFFは掴んだ1本だけ");
+  /* 超短砲身L/15：L/25より貫通・初速・砲身長が下がり、軽くなる */
+  var bar15=cloneDesign(skelChiha);bar15.barrel=15;
+  var bar25=cloneDesign(skelChiha);bar25.barrel=25;
+  var bar15Stats=designStats(bar15),bar25Stats=designStats(bar25);
+  chk("超短砲身L/15 貫通と重量がL/25より下がり砲身も短い",
+    !!DESIGN_BARRELS[15]&&
+    bar15Stats.gun.pen100<bar25Stats.gun.pen100&&
+    bar15Stats.gun.velocity<bar25Stats.gun.velocity&&
+    bar15Stats.gun.barrelLen<bar25Stats.gun.barrelLen&&
+    bar15Stats.weight<bar25Stats.weight&&
+    sanitizeDesign(bar15).barrel===15,
+    "貫通"+bar25Stats.gun.pen100.toFixed(0)+"→"+
+    bar15Stats.gun.pen100.toFixed(0)+"mm 重量"+
+    bar25Stats.weight.toFixed(2)+"→"+bar15Stats.weight.toFixed(2)+
+    "t 砲身"+bar25Stats.gun.barrelLen.toFixed(2)+"→"+
+    bar15Stats.gun.barrelLen.toFixed(2)+"m");
   /* 3D直接引っ張り：面・輪・点の変形が骨格と数値へ反映される */
   var pullBase=cloneDesign(skelChiha);
   pullBase.skelSymmetry=true;
@@ -31364,6 +31667,9 @@ window.__game={G:G,renderer:renderer,camera:camera,scene:scene,
   undoDesign:undoDesign,resetDesignToPreset:resetDesignToPreset,
   setSkelSymmetry:setSkelSymmetry,skelMirrorVertex:skelMirrorVertex,
   symmetrizeSkel:symmetrizeSkel,setSkelPlateThicknessOn:setSkelPlateThicknessOn,
+  skelEnforceSymmetry:skelEnforceSymmetry,
+  skelTopSyncRings:skelTopSyncRings,attachNudgeItem:attachNudgeItem,
+  moveAttachSel:moveAttachSel,pullApplyToDesign:pullApplyToDesign,
   renderStats:function(){
     var meshes=0;
     (function walk(obj,parentVisible){
