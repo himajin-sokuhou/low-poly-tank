@@ -6629,7 +6629,8 @@ function turretOffsetLimit(hullW,turretW){
   return clamp((hullW-turretW)/2+0.15,0.15,0.8);
 }
 function turretOffsetEff(d,hullW,turretW){
-  if(!d||d.shape==="none")return 0;
+  /* 左右対称ONでは砲塔は左右中央（正面が正確な鏡像になる） */
+  if(!d||d.shape==="none"||designSymmetryOn(d))return 0;
   var lim=turretOffsetLimit(hullW,turretW);
   return clamp(isFinite(d.turretPosX)?+d.turretPosX:0,-lim,lim);
 }
@@ -6757,9 +6758,12 @@ function sanitizeDesign(raw){
   d.scaleL=clamp(isFinite(raw.scaleL)?+raw.scaleL:1,0.8,1.3);
   d.scaleW=clamp(isFinite(raw.scaleW)?+raw.scaleW:1,0.85,1.2);
   d.scaleH=clamp(isFinite(raw.scaleH)?+raw.scaleH:1,0.8,1.2);
-  d.mirror=raw.mirror!==false;
-  /* 骨格（骨格）の左右対称モード。初期値ONで、かんたんのミラーと連動する */
-  d.skelSymmetry=raw.skelSymmetry===undefined?d.mirror:raw.skelSymmetry!==false;
+  /* 左右対称は骨格・かんたん共通の1つの設定。旧データで mirror と
+     skelSymmetry が食い違っていたら、新しい skelSymmetry を正として
+     両方をそろえる（表示はONなのに骨格だけ非対称、を防ぐ） */
+  d.skelSymmetry=raw.skelSymmetry===undefined
+    ?raw.mirror!==false:raw.skelSymmetry!==false;
+  d.mirror=d.skelSymmetry;
   DESIGN_ARMOR_KEYS.forEach(function(k){
     var a=raw.armor&&raw.armor[k],lim=DESIGN_ARMOR_LIMITS[k];
     if(a){
@@ -6790,9 +6794,12 @@ function sanitizeDesign(raw){
   d.turretScaleW=clamp(isFinite(raw.turretScaleW)?+raw.turretScaleW:1,0.7,1.4);
   d.turretScaleH=clamp(isFinite(raw.turretScaleH)?+raw.turretScaleH:1,0.7,1.5);
   d.turretPos=clamp(isFinite(raw.turretPos)?+raw.turretPos:0,-0.9,0.9);
-  /* 砲塔の左右位置（-左／+右、m）。非対称配置用で、保存・JSONにも残る */
-  d.turretPosX=Math.round(clamp(isFinite(raw.turretPosX)?+raw.turretPosX:0,
-    -0.8,0.8)*100)/100;
+  /* 砲塔の左右位置（-左／+右、m）。非対称配置用で、保存・JSONにも残る。
+     左右対称ONでは正面から見て正確な鏡像になるよう、砲塔は左右中央に
+     戻す（寄せたいときは対称OFF。寄せる操作で自動的にOFFになる） */
+  d.turretPosX=d.skelSymmetry?0
+    :Math.round(clamp(isFinite(raw.turretPosX)?+raw.turretPosX:0,
+      -0.8,0.8)*100)/100;
   /* 機銃は取り付けリストが正。旧データは定位置の機銃として生成し、
      mg（旧形式）は互換用の要約として常に同期する */
   d.mgMounts=sanitizeMgMounts(raw.mgMounts,raw.mg);
@@ -6828,8 +6835,9 @@ function sanitizeDesign(raw){
   /* 左右対称ONの骨格は、読み込み・統計・描画のどの入口でも正確な
      鏡像にそろえる。片側だけ盛り上がった保存データ（旧版や
      対称OFF時の編集が残ったもの）は、装甲・切り欠きと同じく
-     左を正として右を鏡像へ直す。対称OFFでは一切触らない */
-  if(d.skelSymmetry)skelEnforceSymmetry(d,"left",true);
+     左を正として右を鏡像へ直し、砲塔も左右中央へ戻す。
+     対称OFFでは一切触らない */
+  if(d.skelSymmetry)skelEnforceSymmetry(d,"left");
   return d;
 }
 function designClassForWeight(weight){
@@ -7246,11 +7254,11 @@ function skelLastSide(){
     designState.skel.lastSide)||"left";
 }
 /* 骨格全体を正確な左右鏡像にそろえる。side 側を正として反対側へ写す
-   （平均は取らない）。砲塔の左右寄せ（turretPosX）は位置の設定なので
-   維持し、砲塔自体の形だけを中心軸で対称にする。
-   shapeOnly=true ではリング頂点と板厚（seg）だけをそろえ、
-   かんたん側の mirror／装甲／切り欠きには触らない（読み込み時の
-   修理用。mirror OFF で左右別にした装甲・切り欠きを壊さない） */
+   （平均は取らない）。正面から見て左右が正確に鏡像になるよう、
+   砲塔の左右寄せ（turretPosX）も中央へ戻す。
+   shapeOnly=true ではリング頂点・板厚（seg）・砲塔位置だけをそろえ、
+   かんたん側の mirror／装甲／切り欠きには触らない（編集中データの
+   修理用で、左右別にした装甲・切り欠きの数値は壊さない） */
 function skelEnforceSymmetry(d,side,shapeOnly){
   var right=side==="right";
   if(d.skel)["hull","turret"].forEach(function(bodyKey){
@@ -7271,6 +7279,7 @@ function skelEnforceSymmetry(d,side,shapeOnly){
       });
     });
   });
+  d.turretPosX=0;
   if(shapeOnly)return;
   d.mirror=true;d.skelSymmetry=true;
   if(right)d.armor.hullLeft=cloneDesign(d.armor.hullRight);
@@ -7284,6 +7293,46 @@ function skelEnforceSymmetry(d,side,shapeOnly){
 }
 function symmetrizeSkel(d,side){
   skelEnforceSymmetry(d,side||skelLastSide());
+}
+/* 左右対称ONか（旧データの食い違いは skelSymmetry を正とする） */
+function designSymmetryOn(d){
+  if(!d)return false;
+  return d.skelSymmetry!==undefined?!!d.skelSymmetry:!!d.mirror;
+}
+/* 編集中・保存済みの設計をその場で正確な鏡像へ直す（対称ONのときだけ）。
+   設計画面を開いた時点・3Dプレビューや骨格図を描く直前に呼ぶことで、
+   どの入口から来た非対称データでも正面が鏡像になる。既に鏡像なら
+   何も変わらないので、右側を編集した直後に呼んでも編集は消えない */
+function enforceDesignSymmetry(d,side){
+  if(!designSymmetryOn(d))return false;
+  d.skelSymmetry=true;d.mirror=true;d.turretPosX=0;
+  if(d.skel)skelEnforceSymmetry(d,side||"left");
+  else{
+    if(d.armor&&d.armor.hullLeft)
+      d.armor.hullRight=cloneDesign(d.armor.hullLeft);
+    if(d.chamfer){
+      d.chamfer.hullFrontRight=d.chamfer.hullFrontLeft;
+      d.chamfer.hullRearRight=d.chamfer.hullRearLeft;
+      d.chamfer.turretFrontRight=d.chamfer.turretFrontLeft;
+      d.chamfer.turretRearRight=d.chamfer.turretRearLeft;
+    }
+  }
+  return true;
+}
+/* 骨格データ自体が左右鏡像か（取り込み・部品適用で非対称を保つ判定） */
+function skelDataIsMirror(skel){
+  if(!skel||!skel.hull||!skel.turret)return true;
+  return ["hull","turret"].every(function(bk){
+    var body=skel[bk];
+    if(!body||!Array.isArray(body.rings))return true;
+    return body.rings.every(function(ring){
+      return [0,1,2].every(function(pt){
+        var a=ring[pt],b=ring[5-pt];
+        return a&&b&&Math.abs(a[0]+b[0])<0.001&&
+          Math.abs(a[1]-b[1])<0.001&&Math.abs(a[2]-b[2])<0.001;
+      });
+    });
+  });
 }
 function skelPlateById(plates,id){
   for(var i=0;i<plates.length;i++)if(plates[i].id===id)return plates[i];
@@ -7941,11 +7990,12 @@ var designState={
   }catch(e){}
 })();
 function saveDesignState(){
-  /* 対称ONの編集中の車体は、保存前に鏡像へそろえてから残す
-     （片側だけ盛り上がった形を保存データに持ち越さない） */
-  if(designState.current&&designState.current.skelSymmetry&&
-     designState.current.skel)
-    skelEnforceSymmetry(designState.current,"left",true);
+  /* 対称ONの編集中・保存済みの車体は、保存前に鏡像へそろえてから残す
+     （片側だけ盛り上がった形や寄った砲塔を保存データに持ち越さない） */
+  enforceDesignSymmetry(designState.current,"left");
+  enforceDesignSymmetry(designState.baseline,"left");
+  (designState.saved||[]).forEach(function(e){
+    if(e)enforceDesignSymmetry(e.design,"left");});
   /* 旧slotsは保存一覧の先頭3件の鏡（互換用） */
   designState.slots=[0,1,2].map(function(i){
     return designState.saved[i]?cloneDesign(designState.saved[i].design):null;
@@ -8063,6 +8113,7 @@ function showSaveToast(title,sub,opts){
 /* いまの設計を一覧へ保存する（同名があれば上書き更新）。再起動後も保持 */
 function saveCurrentDesign(nameOverride){
   var design=cloneDesign(designState.current);
+  enforceDesignSymmetry(design,"left");
   var name=(typeof nameOverride==="string"&&nameOverride.trim())
     ?nameOverride.trim().slice(0,40):(design.name||"").trim();
   var preset=designPresetById(design.presetId);
@@ -8192,6 +8243,13 @@ function applyPart(kind,partData,design){
     d.armorParts=d.armorParts.filter(function(p){
       return attachMountOf(p)!==kind;})
       .concat(cloneDesign(partData.armorParts)).slice(0,ARMOR_PART_MAX);
+  }
+  /* 非対称な部品（寄った砲塔・非対称な骨格）を付けたら、形を潰さない
+     よう左右対称をOFFにする。対称ONに戻せば鏡像へそろう */
+  if((kind==="turret"&&Math.abs(partData.turretPosX||0)>=0.01)||
+     (partData.skelBody&&!skelDataIsMirror(
+       {hull:partData.skelBody,turret:partData.skelBody}))){
+    d.skelSymmetry=false;d.mirror=false;
   }
   if(partData.mode==="skel"&&partData.skelBody&&d.skel){
     d.skel[kind]=cloneDesign(partData.skelBody);
@@ -9936,6 +9994,8 @@ function loadSavedDesign(id){
   if(!entry)return false;
   pushDesignUndo();
   designState.activeSlot=designState.saved.indexOf(entry);
+  /* 保存済みでも対称ONなら、開いた時点で鏡像へ直してから編集する */
+  entry.design=sanitizeDesign(entry.design);
   designState.baseline=cloneDesign(entry.design);
   designState.confirmDeleteId=null;
   var st=designStats(entry.design);
@@ -13653,7 +13713,8 @@ function skelPlateGeo(pts,normal){
     var p=pts[i];
     pos.push(p[0],p[1],p[2]);
     nor.push(normal[0],normal[1],normal[2]);
-    uv.push((p[0]+p[2])*0.45,p[1]*0.45);
+    /* 模様も左右鏡像に（前面・上面の柄が左右でずれない） */
+    uv.push((Math.abs(p[0])+p[2])*0.45,p[1]*0.45);
   });
   var g=new THREE.BufferGeometry();
   g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
@@ -13666,6 +13727,8 @@ function buildSkeletonTank(veh,isPlayer,opts){
   var st=veh.designStats||designStats(veh.design);
   var d=st.design,scheme=MARKING_SCHEMES[d.paint]||MARKING_SCHEMES.chiha_early;
   var L=st.L,W=st.W,H=st.H,deckY=st.deckY;
+  /* 対称ONでは小物（ハッチ・アンテナ等）も左右鏡像に置く */
+  var symOn=designSymmetryOn(d);
   var trackW=st.trackW;
   var hullHalf=st.hullW/2;
   var trackX=hullHalf+trackW*0.19;
@@ -13758,22 +13821,34 @@ function buildSkeletonTank(veh,isPlayer,opts){
       bevelBoxGeo(caseW,caseH,0.09,0.025),hullMat,
       0,deckY+caseH/2-0.02,caseZ-caseL/2,0,0,0,{major:true});
     dBevel(R,"casemate",0.52,0.08,0.58,hullMat,
-      -caseW*0.24,deckY+caseH+0.06,caseZ-0.1);
+      symOn?0:-caseW*0.24,deckY+caseH+0.06,caseZ-0.1);
   }else{
-  aPart(R,"hatch","skel_turret_s0_top",cylGeo(0.30,0.37,0.17,14),turMat,
-    -tW*0.22,turretTopY+0.07,-tL*0.14,0,0,0,{});
-  aPart(R,"hatch","skel_turret_s0_top",cylGeo(0.26,0.26,0.06,14),turMat,
-    -tW*0.22,turretTopY+0.18,-tL*0.14,0,0,0,{});
-  aPart(R,"hatch","skel_turret_s0_top",cylGeo(0.24,0.24,0.06,14),turMat,
-    tW*0.24,turretTopY+0.03,tL*0.02,0,0,0,{});
+  if(symOn){
+    [-1,1].forEach(function(side){
+      aPart(R,"hatch","skel_turret_s0_top",cylGeo(0.30,0.37,0.17,14),turMat,
+        side*tW*0.22,turretTopY+0.07,-tL*0.14,0,0,0,{});
+      aPart(R,"hatch","skel_turret_s0_top",cylGeo(0.26,0.26,0.06,14),turMat,
+        side*tW*0.22,turretTopY+0.18,-tL*0.14,0,0,0,{});
+    });
+  }else{
+    aPart(R,"hatch","skel_turret_s0_top",cylGeo(0.30,0.37,0.17,14),turMat,
+      -tW*0.22,turretTopY+0.07,-tL*0.14,0,0,0,{});
+    aPart(R,"hatch","skel_turret_s0_top",cylGeo(0.26,0.26,0.06,14),turMat,
+      -tW*0.22,turretTopY+0.18,-tL*0.14,0,0,0,{});
+    aPart(R,"hatch","skel_turret_s0_top",cylGeo(0.24,0.24,0.06,14),turMat,
+      tW*0.24,turretTopY+0.03,tL*0.02,0,0,0,{});
+  }
   if(d.addTurret>0)
     aPart(R,"turret_shell","skel_turret_front_upper",
       bevelBoxGeo(tW*0.82,tH*0.88,0.055,0.02),turMat,
       0,tH/2,st.turretBBox.max[2]+0.045,0,0,0,{major:true});
   if(d.equip&&d.equip.aaMg){
-    dBox(R,"stowage_turret",0.10,0.16,0.34,0x2e2c26,tW*0.28,turretTopY+0.24,-tL*0.22);
-    dCyl(R,"stowage_turret",0.025,0.025,0.85,6,0x22221e,
-      tW*0.28,turretTopY+0.42,-tL*0.22+0.18,-1.05,0,0);
+    (symOn?[-1,1]:[1]).forEach(function(side){
+      dBox(R,"stowage_turret",0.10,0.16,0.34,0x2e2c26,
+        side*tW*0.28,turretTopY+0.24,-tL*0.22);
+      dCyl(R,"stowage_turret",0.025,0.025,0.85,6,0x22221e,
+        side*tW*0.28,turretTopY+0.42,-tL*0.22+0.18,-1.05,0,0);
+    });
   }
   dBevel(R,"stowage_turret",tW*0.72,tH*0.42,0.26,0x55523c,
     0,tH*0.48,st.turretBBox.min[2]-0.16);
@@ -13792,14 +13867,16 @@ function buildSkeletonTank(veh,isPlayer,opts){
   /* アンテナ＋旗 */
   var flag=null;
   (function(){
-    var x=noTurret?-caseW/2+0.16:-tW/2+0.16;
+    var x=symOn?0:(noTurret?-caseW/2+0.16:-tW/2+0.16);
     var y=noTurret?caseH+0.04:turretTopY+0.02;
     var z=noTurret?caseZ-caseL/2+0.24:-tL/2+0.26;
     dCyl(R,"antenna",0.045,0.065,0.20,8,0x35322a,x,y,z);
     dCyl(R,"antenna",0.013,0.013,1.55,5,0x222222,x,y+0.82,z);
     var flagGeo=new THREE.BufferGeometry();
     flagGeo.setAttribute("position",
-      new THREE.Float32BufferAttribute([0,0,0,0.58,-0.13,0,0,-0.28,0],3));
+      new THREE.Float32BufferAttribute(symOn
+        ?[0,0,0,0.58,-0.13,0,0,-0.28,0, 0,0,0,0,-0.28,0,-0.58,-0.13,0]
+        :[0,0,0,0.58,-0.13,0,0,-0.28,0],3));
     flagGeo.computeVertexNormals();
     flag=new THREE.Mesh(flagGeo,new THREE.MeshStandardMaterial({
       color:isPlayer?0xf2f0e4:0xd93a26,side:THREE.DoubleSide,
@@ -14000,6 +14077,7 @@ function buildCustomTank(veh,isPlayer,opts){
   regPart(R,"antenna","equipment",body,"hull");
 
   var a=d.armor,ch=effChamfer(d);
+  var symOn=designSymmetryOn(d);
   var bevR=(d.cornerRound||0)*0.055; /* 角の丸み：面取りを大きくする */
   /* 平面形の輪郭（角の切り欠き付き八角形）。hw=半幅,hl=半長,cz=中心z */
   function planPoints(hw,hl,cz,cFL,cFR,cRL,cRR){
@@ -14105,7 +14183,10 @@ function buildCustomTank(veh,isPlayer,opts){
     dBox(R,"stowage",0.14,0.20,0.28,0x3a382e,side*bodyW*0.34,0.42,L/2-0.08);
     dBox(R,"stowage",0.14,0.20,0.24,0x3a382e,side*bodyW*0.34,0.46,-L/2+0.10);
   });
-  dCyl(R,"stowage",0.13,0.13,L*0.30,10,0x5c5548,trackX,trackTop+0.28,-L*0.05,Math.PI/2,0,0);
+  (symOn?[-1,1]:[1]).forEach(function(side){
+    dCyl(R,"stowage",0.13,0.13,L*0.30,10,0x5c5548,
+      side*trackX,trackTop+0.28,-L*0.05,Math.PI/2,0,0);
+  });
   /* 車体マーキング（既存塗装切替を流用） */
   [-1,1].forEach(function(side){
     if(scheme.decals&&scheme.decals.star)
@@ -14126,7 +14207,9 @@ function buildCustomTank(veh,isPlayer,opts){
     dCyl(R,"antenna",0.013,0.013,1.55,5,0x222222,x,y+0.82,z);
     var flagGeo=new THREE.BufferGeometry();
     flagGeo.setAttribute("position",
-      new THREE.Float32BufferAttribute([0,0,0,0.58,-0.13,0,0,-0.28,0],3));
+      new THREE.Float32BufferAttribute(symOn
+        ?[0,0,0,0.58,-0.13,0,0,-0.28,0, 0,0,0,0,-0.28,0,-0.58,-0.13,0]
+        :[0,0,0,0.58,-0.13,0,0,-0.28,0],3));
     flagGeo.computeVertexNormals();
     flag=new THREE.Mesh(flagGeo,new THREE.MeshStandardMaterial({
       color:isPlayer?0xf2f0e4:0xd93a26,side:THREE.DoubleSide,
@@ -14197,8 +14280,9 @@ function buildCustomTank(veh,isPlayer,opts){
       0,H+caseH,caseZ,0,0,0,{major:true});
     aPart(R,"casemate","hull_rear",bevelBoxGeo(caseW,caseH,0.09,0.025),hullMat,
       0,H+caseH/2-0.02,caseZ-caseL/2,0,0,0,{major:true});
-    dBevel(R,"casemate",0.52,0.08,0.58,hullMat,-caseW*0.24,H+caseH+0.06,caseZ-0.1);
-    addFlag(body,-caseW/2+0.16,H+caseH+0.05,caseZ-caseL/2+0.24);
+    dBevel(R,"casemate",0.52,0.08,0.58,hullMat,
+      symOn?0:-caseW*0.24,H+caseH+0.06,caseZ-0.1);
+    addFlag(body,symOn?0:-caseW/2+0.16,H+caseH+0.05,caseZ-caseL/2+0.24);
     turretGroup.position.set(0,H+caseH*0.56,caseZ+caseL/2-0.04);
     body.add(turretGroup);
     barrelGrp.position.set(0,0,0);
@@ -14299,21 +14383,33 @@ function buildCustomTank(veh,isPlayer,opts){
           {major:true,labelPos:[tW*0.28,tH+0.34,-tL*0.25]});
       }
     }
-    /* キューポラ・ハッチ・後部収納 */
-    aPart(R,"hatch","turret_top",cylGeo(0.30,0.37,0.17,14),turMat,
-      -tW*0.22,tH+0.09,-tL*0.16,0,0,0,{});
-    aPart(R,"hatch","turret_top",cylGeo(0.26,0.26,0.06,14),turMat,
-      -tW*0.22,tH+0.20,-tL*0.16,0,0,0,{});
-    aPart(R,"hatch","turret_top",cylGeo(0.24,0.24,0.06,14),turMat,
-      tW*0.24,tH+0.05,tL*0.02,0,0,0,{});
+    /* キューポラ・ハッチ・後部収納（対称ONでは左右同じハッチ） */
+    if(symOn){
+      [-1,1].forEach(function(side){
+        aPart(R,"hatch","turret_top",cylGeo(0.30,0.37,0.17,14),turMat,
+          side*tW*0.22,tH+0.09,-tL*0.16,0,0,0,{});
+        aPart(R,"hatch","turret_top",cylGeo(0.26,0.26,0.06,14),turMat,
+          side*tW*0.22,tH+0.20,-tL*0.16,0,0,0,{});
+      });
+    }else{
+      aPart(R,"hatch","turret_top",cylGeo(0.30,0.37,0.17,14),turMat,
+        -tW*0.22,tH+0.09,-tL*0.16,0,0,0,{});
+      aPart(R,"hatch","turret_top",cylGeo(0.26,0.26,0.06,14),turMat,
+        -tW*0.22,tH+0.20,-tL*0.16,0,0,0,{});
+      aPart(R,"hatch","turret_top",cylGeo(0.24,0.24,0.06,14),turMat,
+        tW*0.24,tH+0.05,tL*0.02,0,0,0,{});
+    }
     if(d.addTurret>0)
       aPart(R,"turret_shell","turret_front",
         bevelBoxGeo(tW*0.82,tH*0.88,0.055,0.02),turMat,
         0,tH/2,tL/2+0.045,-a.turretFront.slope*DEG,0,0,{major:true});
     if(d.equip&&d.equip.aaMg){
-      dBox(R,"stowage_turret",0.10,0.16,0.34,0x2e2c26,tW*0.28,tH+0.24,-tL*0.22);
-      dCyl(R,"stowage_turret",0.025,0.025,0.85,6,0x22221e,
-        tW*0.28,tH+0.42,-tL*0.22+0.18,-1.05,0,0);
+      (symOn?[-1,1]:[1]).forEach(function(side){
+        dBox(R,"stowage_turret",0.10,0.16,0.34,0x2e2c26,
+          side*tW*0.28,tH+0.24,-tL*0.22);
+        dCyl(R,"stowage_turret",0.025,0.025,0.85,6,0x22221e,
+          side*tW*0.28,tH+0.42,-tL*0.22+0.18,-1.05,0,0);
+      });
     }
     dBevel(R,"stowage_turret",tW*0.72,tH*0.42,0.26,0x55523c,
       0,tH*0.48,-tL/2-0.16);
@@ -14328,7 +14424,7 @@ function buildCustomTank(veh,isPlayer,opts){
         decalPart(R,"marking_turret",new THREE.PlaneGeometry(tL*0.48,0.15),0xd9b23a,
           side*(tW/2+0.055),tH*0.76,-0.05,0,side*Math.PI/2,0,{tag:"stripe"});
     });
-    addFlag(turretGroup,-tW/2+0.16,tH+0.04,-tL/2+0.26);
+    addFlag(turretGroup,symOn?0:-tW/2+0.16,tH+0.04,-tL/2+0.26);
     barrelGrp.position.set(0,tH*0.58,tL/2-0.12);
     turretGroup.add(barrelGrp);
     barrelBaseZ=tL/2-0.12;
@@ -21899,7 +21995,7 @@ function skelBalanceText(st){
       Math.round((1-st.turnPenalty)*100)+"%遅い・左右の重さの差"+
       pct.toFixed(1)+"%）。左右対称をONにするとそろうよ。";
   return designState.current.skelSymmetry
-    ?"左右対称ON：点や板を変えると、反対側も同じになる（車体・砲塔とも）"
+    ?"左右対称ON：車体・砲塔は正面から見て正確な鏡像（砲塔は左右中央）。点や板を変えると反対側も同じになる"
     :"左右対称OFF：左右を別々に編集できる。いまはほぼ左右対称";
 }
 function skelSymmetryHtml(d,st){
@@ -21922,9 +22018,8 @@ function setSkelSymmetry(on){
     d.skelEdited=true;
     designState.msg="左右対称ONにした。"+
       (skelLastSide()==="right"?"右":"左")+
-      "側に合わせて鏡像へそろえた。点や板を変えると反対側も正確に同じになる。"+
-      (Math.abs(d.turretPosX||0)>=0.01
-        ?"砲塔の寄せ位置はそのまま。":"");
+      "側に合わせて鏡像へそろえ、砲塔も左右中央へ戻した。"+
+      "正面から見ても左右が正確に同じになる。点や板を変えると反対側も同じになる。";
   }else{
     d.skelSymmetry=false;d.mirror=false;
     designState.msg="左右対称OFFにした。左右を別々に編集できる。重さが偏ると曲がりにくくなる。";
@@ -22105,6 +22200,7 @@ function skelProject(p,view,deckY){
 function drawSkelCanvas(){
   var canvas=document.getElementById("skelCanvas");
   if(!canvas||designState.current.mode!=="skel")return;
+  enforceDesignSymmetry(designState.current,"left");
   var d=designState.current,sk=designState.skel;
   var st=designStats(d);
   var rect=canvas.getBoundingClientRect();
@@ -23183,6 +23279,8 @@ function syncDesignNextBar(){
   }
 }
 function renderDesignContent(){
+  if(designState.kind!=="hist")
+    enforceDesignSymmetry(designState.current,"left");
   applyDesignSplitForScreen();
   if(DESIGN_TAB_ORDER.indexOf(designState.tab)<0&&
      designState.tab!=="method"&&!isBeginnerTab(designState.tab))
@@ -23310,7 +23408,7 @@ function renderDesignContent(){
             {value:"box",label:"箱型"},{value:"cast",label:"鋳造型（丸い）"},
             {value:"none",label:"無砲塔（自走砲型）"}],d.shape,false),false);
         html+=paramRow("turretPosX","砲塔の位置（左右）",
-          "砲塔を左・右へ寄せる。反対側に操縦席や固定機銃を置く非対称配置ができる",
+          "砲塔を左・右へ寄せる。反対側に操縦席や固定機銃を置く非対称配置ができる（寄せると左右対称はOFFになる）",
           "<div class='stepperGrid single'>"+
           stepperBox("turretPosX","位置（左右）",d.shape==="none",
             "砲塔の位置（左右）")+"</div>",d.shape==="none");
@@ -23343,7 +23441,7 @@ function renderDesignContent(){
               {value:"box",label:"箱型"},{value:"cast",label:"鋳造型（丸い）"},
               {value:"none",label:"無砲塔（自走砲型）"}],d.shape,false),false);
           html+=paramRow("turretSize","砲塔の大きさと位置",
-            "大きい砲塔は板の面積が増えて重くなる。左右へ寄せると反対側に操縦席や固定機銃を置く非対称配置ができる（左右の重さの差は数値で出るだけ）",
+            "大きい砲塔は板の面積が増えて重くなる。左右へ寄せると反対側に操縦席や固定機銃を置く非対称配置ができる（寄せると左右対称はOFFになる）",
             "<div class='stepperGrid'>"+
             stepperBox("turretScaleL","砲塔の長さ",noTurret,"砲塔の長さ")+
             stepperBox("turretScaleW","砲塔の幅",noTurret,"砲塔の幅")+
@@ -23543,6 +23641,9 @@ function rebuildDesignPreview(){
       var draft=histDraft();
       model=buildTank(veh,false,draft.turret,{config:draft,previewKind:"design"});
     }else{
+      /* 描く直前にもそろえる。どの操作経路から来ても、対称ONの
+         プレビューは正面から見て正確な鏡像になる */
+      enforceDesignSymmetry(designState.current,"left");
       veh=customVehicleForDesign(designState.current);
       model=buildTank(veh,false,null,{previewKind:"design"});
     }
@@ -23683,7 +23784,7 @@ function designToTankPreset(raw){
     detailParts:cloneDesign(d.detailParts||[]),
     mg:cloneDesign(d.mg),mgMounts:cloneDesign(d.mgMounts||[]),
     armorParts:cloneDesign(d.armorParts||[]),
-    cornerRound:d.cornerRound||0};
+    cornerRound:d.cornerRound||0,symmetry:!!d.skelSymmetry};
   if(d.mode==="skel"&&d.skel)obj.skeleton=cloneDesign(d.skel);
   return obj;
 }
@@ -23729,6 +23830,11 @@ function parseTankPreset(text){
     return {error:"サスペンション（suspension）が違うみたい。leaf・torsion・coil・hydro のどれかにしてね。"};
   function num(v,def){return isFinite(v)?+v:def;}
   var hc=hull.chamfer||{},tc=tur.chamfer||{};
+  /* 非対称なプリセット（砲塔寄せ・非対称な骨格・symmetry:false）は
+     対称OFFとして取り込み、形を潰さない */
+  var presetSym=obj.symmetry!==false&&
+    Math.abs(num(tur.posX,0))<0.01&&
+    !(obj.skeleton&&!skelDataIsMirror(obj.skeleton));
   var subCount=clamp(Math.round(num(obj.subTurrets,0)),0,3);
   var subPos=["frontLeft","frontRight","rearCenter"];
   var raw={
@@ -23737,7 +23843,7 @@ function parseTankPreset(text){
     presetId:null,
     baseL:5.65,baseW:2.41,baseH:1.56,
     scaleL:num(hull.scaleL,1),scaleW:num(hull.scaleW,1),scaleH:num(hull.scaleH,1),
-    mirror:true,skelSymmetry:true,
+    mirror:presetSym,skelSymmetry:presetSym,
     armor:{
       hullFrontUpper:ha.frontU,hullFrontLower:ha.frontL,
       hullLeft:ha.side,hullRight:ha.side,hullRear:ha.rear,
@@ -23830,6 +23936,7 @@ function loadDesignSlot(index){
 function startSavedDesign(id,mode){
   var entry=savedDesignById(id);
   if(!entry||!modelsReady)return false;
+  entry.design=sanitizeDesign(entry.design);
   designState.current=sanitizeDesign(entry.design);
   designState.baseline=cloneDesign(entry.design);
   designState.activeSlot=designState.saved.indexOf(entry);
@@ -23859,8 +23966,12 @@ function designStepOnce(path,dir){
     d.trackShape=trackShapeOf(d);
     d.trackShape[path.split(".")[1]]=next;
   }else d[path]=next;
-  /* 砲塔の左右寄せは位置の設定。左右対称モードはそのまま保ち、
-     車体と砲塔自体の形は対称のまま（寄せ位置だけ非対称になる） */
+  /* 砲塔を左右へ寄せるのは非対称配置。対称ONのまま寄せると正面が
+     鏡像でなくなるので、寄せた時点で左右対称を自動でOFFにする
+     （形はそのまま。対称ONに戻すと砲塔は中央へ戻る） */
+  var symAutoOff=path==="turretPosX"&&Math.abs(next)>=0.01&&
+    designSymmetryOn(d);
+  if(symAutoOff){d.skelSymmetry=false;d.mirror=false;}
   if(d.skelEdited){
     /* 骨格が正：かんたんの編集は骨格へ差分反映し、形を持ち越す */
     syncParamEditToSkel(d,path,value,next);
@@ -23869,9 +23980,8 @@ function designStepOnce(path,dir){
     if(d.mirror&&path==="armor.hullLeft.slope")
       syncParamEditToSkel(d,"armor.hullRight.slope",value,next);
   }else if(d.mode!=="skel"&&path!=="engineHp")d.skelEdited=false;
-  /* 骨格の左右対称ONでは、編集した側を正に骨格を正確な鏡像へ
-     そろえる。mirror（かんたん側）だけOFFでも骨格の形は崩さない。
-     骨格対称OFFでは左右別々の形をそのまま残す */
+  /* 左右対称ONでは、編集した側を正に骨格を正確な鏡像へそろえる。
+     対称OFFでは左右別々の形をそのまま残す */
   if(d.skelSymmetry&&d.skel){
     var stepSide=(path.indexOf("hullRight")>=0||
       path.indexOf("Right")>=0)?"right"
@@ -23882,9 +23992,14 @@ function designStepOnce(path,dir){
   }
   designState.current=sanitizeDesign(d);
   var after=designStats(designState.current);
-  designState.msg=designPlainResult(path,before,after);
+  designState.msg=designPlainResult(path,before,after)+
+    (symAutoOff?"左右対称はOFFにした（砲塔を寄せた分だけ非対称になる）。":"");
   saveDesignState();
-  updateDesignValues();
+  if(symAutoOff){
+    var scStep=$("designPanel").scrollTop;
+    renderDesignContent();
+    $("designPanel").scrollTop=scStep;
+  }else updateDesignValues();
   rebuildDesignPreview();
   return true;
 }
@@ -23903,7 +24018,7 @@ function designSetValue(path,value){
   else if(path==="mirror"){
     d.mirror=value==="on";
     d.skelSymmetry=d.mirror;
-    /* 砲塔の寄せ位置は維持し、形だけ対称にそろえる */
+    /* ONでは砲塔も左右中央へ戻し、正面が正確な鏡像になる */
     if(d.mirror)symmetrizeSkel(d);
   }
   else if(path==="caliber")d.caliber=+value;
@@ -23987,6 +24102,15 @@ function enterDesign(kind,tab){
       hull.L,hull.W,configHeight(designState.histVeh,histDraft()),
       designState.pitch,0,1.12);
   }else{
+    /* 設計画面を開いた時点で、対称ONの編集中・保存済み車体を
+       正確な鏡像へ直す（旧版で非対称になったデータの修理） */
+    designState.current=sanitizeDesign(designState.current);
+    if(designState.baseline)
+      designState.baseline=sanitizeDesign(designState.baseline);
+    (designState.saved||[]).forEach(function(e){
+      if(e&&e.design&&designSymmetryOn(e.design))
+        e.design=sanitizeDesign(e.design);});
+    saveDesignState();
     var st=designStats(designState.current);
     designState.dist=designCameraDist(st);
   }
@@ -25183,6 +25307,18 @@ $("btnPullLock").addEventListener("click",function(){
 function pullSkeletonOf(d){
   return (d.mode==="skel"||d.skelEdited)?d.skel:convertParamToSkel(d);
 }
+/* 砲塔の左右寄せ分（対称ONでは0）。輪・点の表示と掴み判定を
+   実際の砲塔メッシュ位置に合わせるためのオフセット */
+function pullTurretOffsetX(d,skel){
+  if(!d||designSymmetryOn(d)||d.shape==="none")return 0;
+  function widthOf(body){
+    var mn=1e9,mx=-1e9;
+    body.rings.forEach(function(ring){ring.forEach(function(p){
+      mn=Math.min(mn,p[0]);mx=Math.max(mx,p[0]);});});
+    return Math.max(0.6,mx-mn);
+  }
+  return turretOffsetEff(d,widthOf(skel.hull),widthOf(skel.turret));
+}
 function pullPlatesOf(d,skel){
   return skelAllPlates({skel:skel,armor:d.armor,caliber:d.caliber}).plates;
 }
@@ -25365,11 +25501,13 @@ function pullPick(clientX,clientY){
   var vRadius=clamp(previewH*0.16,20,34);
   var rRadius=clamp(previewH*0.10,13,22);
   var bestV=null,bestVD=vRadius,bestR=null,bestRD=rRadius;
+  var pullTx=pullTurretOffsetX(d,skel);
   ["hull","turret"].forEach(function(bodyKey){
     var yOff=bodyKey==="turret"?deckY:0;
+    var xOff=bodyKey==="turret"?pullTx:0;
     skel[bodyKey].rings.forEach(function(ring,ri){
       var proj=ring.map(function(p){
-        return pullProjectLocal([p[0],p[1]+yOff,p[2]]);
+        return pullProjectLocal([p[0]+xOff,p[1]+yOff,p[2]]);
       });
       ring.forEach(function(p,pi){
         var pr=proj[pi];
@@ -25418,12 +25556,13 @@ function pullPick(clientX,clientY){
   return {kind:"face",body:plate.body,plateId:plateId,meshFaceId:faceId,
     label:plate.label,ring:nearRing,plateClass:plate.plateClass};
 }
-function pullRayLocal(ev,yOff){
+function pullRayLocal(ev,yOff,xOff){
   var ndc=new THREE.Vector2((ev.clientX/window.innerWidth)*2-1,
     -(ev.clientY/window.innerHeight)*2+1);
   raycaster.setFromCamera(ndc,camera);
   var o=raycaster.ray.origin,dir=raycaster.ray.direction;
-  return {o:[o.x-VIEWER_CENTER.x,o.y-(yOff||0),o.z-VIEWER_CENTER.z],
+  return {o:[o.x-VIEWER_CENTER.x-(xOff||0),o.y-(yOff||0),
+             o.z-VIEWER_CENTER.z],
           d:[dir.x,dir.y,dir.z]};
 }
 function pullAxisParam(ray,origin,axis){
@@ -25524,6 +25663,7 @@ function pullPointerDown(ev){
   pullPendingTap=null;
   var d=designState.current,skel=pullSkeletonOf(d),deckY=skelDeckY(skel);
   var yOff=pick.body==="turret"?deckY:0;
+  var xOff=pick.body==="turret"?pullTurretOffsetX(d,skel):0;
   var origin,axis=null,label="";
   if(pick.kind==="face"){
     var plate=skelPlateById(pullPlatesOf(d,skel),pick.plateId);
@@ -25538,8 +25678,8 @@ function pullPointerDown(ev){
     origin=skel[pick.body].rings[pick.ring][pick.pt].slice();
     label=pullLabelFor(pick);
   }
-  var ray=pullRayLocal(ev,yOff);
-  var worldOrigin=[origin[0],origin[1]+yOff,origin[2]];
+  var ray=pullRayLocal(ev,yOff,xOff);
+  var worldOrigin=[origin[0]+xOff,origin[1]+yOff,origin[2]];
   var camDist=camera.position.distanceTo(new THREE.Vector3(
     VIEWER_CENTER.x+worldOrigin[0],worldOrigin[1],
     VIEWER_CENTER.z+worldOrigin[2]));
@@ -25551,7 +25691,7 @@ function pullPointerDown(ev){
     pt:pick.pt,label:label,
     startX:ev.clientX,startY:ev.clientY,moved:0,active:false,applied:0,
     startSkel:JSON.parse(JSON.stringify(skel)),
-    origin:origin,axis:axis,yOff:yOff,
+    origin:origin,axis:axis,yOff:yOff,xOff:xOff,
     mPerPx:2*camDist*Math.tan(camera.fov*DEG/2)/window.innerHeight,
     screenMode:false,startParam:0,planeNormal:null,startPlanePoint:null};
   if(axis){
@@ -25584,7 +25724,7 @@ function pullPointerMove(ev){
   }
   var value;
   if(pullDrag.kind==="vertex"){
-    var ray=pullRayLocal(ev,pullDrag.yOff),n=pullDrag.planeNormal;
+    var ray=pullRayLocal(ev,pullDrag.yOff,pullDrag.xOff),n=pullDrag.planeNormal;
     var denom=ray.d[0]*n[0]+ray.d[1]*n[1]+ray.d[2]*n[2];
     if(Math.abs(denom)<0.05)return true;
     var o=pullDrag.origin;
@@ -25600,7 +25740,7 @@ function pullPointerMove(ev){
     /* 面・輪が真正面を向いている時は上下ドラッグで引く（上＝外／前） */
     value=-(ev.clientY-pullDrag.startY)*pullDrag.mPerPx*0.6;
   }else{
-    var ray2=pullRayLocal(ev,pullDrag.yOff);
+    var ray2=pullRayLocal(ev,pullDrag.yOff,pullDrag.xOff);
     var t=pullAxisParam(ray2,pullDrag.origin,pullDrag.axis);
     value=(t===null
       ?-(ev.clientY-pullDrag.startY)*pullDrag.mPerPx*1.15
@@ -25778,9 +25918,12 @@ function refreshPullOverlay(){
 }
 function updatePullOverlayPositions(){
   if(!pullOverlay)return;
+  enforceDesignSymmetry(designState.current,"left");
   var d=designState.current,skel=pullSkeletonOf(d),deckY=skelDeckY(skel);
-  var centers={hull:skelBodyCenter(skel.hull,0),
-    turret:skelBodyCenter(skel.turret,deckY)};
+  var pullTx=pullTurretOffsetX(d,skel);
+  var turretCenter=skelBodyCenter(skel.turret,deckY);
+  turretCenter[0]+=pullTx;
+  var centers={hull:skelBodyCenter(skel.hull,0),turret:turretCenter};
   var up=new THREE.Vector3(0,1,0);
   /* 固定中は選択中パーツだけ濃く、他は薄くして見分けやすくする */
   var locked=!!(pullLockOn&&pullSel);
@@ -25808,13 +25951,14 @@ function updatePullOverlayPositions(){
   }
   pullOverlayParts.forEach(function(part){
     var yOff=part.body==="turret"?deckY:0;
+    var xOff=part.body==="turret"?pullTx:0;
     var ring=skel[part.body].rings[part.ring];
     if(!ring){part.mesh.visible=false;return;}
     part.mesh.visible=true;
     var selV=designState.skel.selVertex;
     if(part.kind==="vertex"){
       var p=ring[part.pt];
-      part.mesh.position.set(p[0],p[1]+yOff,p[2]);
+      part.mesh.position.set(p[0]+xOff,p[1]+yOff,p[2]);
       var isDrag=pullDrag&&pullDrag.kind==="vertex"&&
         pullDrag.body===part.body&&pullDrag.ring===part.ring&&
         pullDrag.pt===part.pt;
@@ -25835,7 +25979,7 @@ function updatePullOverlayPositions(){
           :(inSelRingPt?0xff8c42:0xffb340))));
     }else{
       var a=ring[part.a],b=ring[part.b];
-      var pa=[a[0],a[1]+yOff,a[2]],pb=[b[0],b[1]+yOff,b[2]];
+      var pa=[a[0]+xOff,a[1]+yOff,a[2]],pb=[b[0]+xOff,b[1]+yOff,b[2]];
       var mid=[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2,(pa[2]+pb[2])/2];
       var center=centers[part.body];
       var out=[mid[0]-center[0],mid[1]-center[1],mid[2]-center[2]];
@@ -27599,10 +27743,10 @@ function runDesignTests(){
     he.kind==="he"&&Math.abs(he.blastDamage-he.damage*0.25)<0.11,
     "HEダメージ"+he.damage+" 爆風"+he.blastDamage+" 速度係数0.7・10秒");
   var mirror=cloneDesign(DESIGN_PRESETS[2].design);
-  mirror.mirror=true;mirror.armor.hullLeft.t=80;
+  mirror.mirror=true;mirror.skelSymmetry=true;mirror.armor.hullLeft.t=80;
   var mirrorStats=designStats(mirror);
   var asym=cloneDesign(mirror);
-  asym.mirror=false;asym.armor.hullRight.t=5;
+  asym.mirror=false;asym.skelSymmetry=false;asym.armor.hullRight.t=5;
   var asymStats=designStats(asym);
   chk("ミラーONで左右重量差0／OFFで差が出て旋回ペナルティ",
     Math.abs(mirrorStats.sideDiff)<0.001&&Math.abs(asymStats.sideDiff)>0.5&&
@@ -27628,7 +27772,8 @@ function runDesignTests(){
     "実効"+(cornerCalc?cornerCalc.eff.toFixed(1):"-")+"mm 重量"+
     cham0Stats.weight.toFixed(2)+"→"+cham4Stats.weight.toFixed(2)+"t");
   var chamAsym=cloneDesign(cham0);
-  chamAsym.mirror=false;chamAsym.chamfer.hullFrontLeft=0.6;chamAsym.chamfer.hullRearLeft=0.6;
+  chamAsym.mirror=false;chamAsym.skelSymmetry=false;
+  chamAsym.chamfer.hullFrontLeft=0.6;chamAsym.chamfer.hullRearLeft=0.6;
   var chamAsymStats=designStats(chamAsym);
   chk("切り欠きミラーOFF：左だけ切り欠くと左面のみ・左右重量差と旋回ペナルティ",
     !!faceInList(chamAsymStats.faces,"hull_front_corner_left")&&
@@ -27794,7 +27939,7 @@ function runDesignTests(){
     "ON左上"+symPlate.skel.hull.seg[0][1]+"mm 右上"+symPlate.skel.hull.seg[0][3]+
     "mm／OFF右上"+symPlateOff.skel.hull.seg[0][3]+"mm（元のまま）");
   /* 非対称な車体でも、対称ONで面を引くと動かした側を正に正確な鏡像になる。
-     砲塔の寄せ位置は維持され、砲塔自体の形だけ対称になる */
+     砲塔の寄せも中央へ戻り、正面から見て左右が正確に鏡像になる */
   function skelIsExactMirror(d){
     return ["hull","turret"].every(function(bk){
       return d.skel[bk].rings.every(function(ring){
@@ -27813,10 +27958,10 @@ function runDesignTests(){
   asymFix.skel.turret.rings[0][3]=[0.77,0.51,0.93];
   pullApplyToDesign(asymFix,{kind:"face",body:"hull",
     plateId:"skel_hull_s0_left_upper"},0.15);
-  chk("左右対称ON 非対称な車体も面引っ張りで正確な鏡像・砲塔寄せ維持",
-    skelIsExactMirror(asymFix)&&asymFix.turretPosX===-0.22,
+  chk("左右対称ON 非対称な車体も面引っ張りで正確な鏡像・砲塔は中央",
+    skelIsExactMirror(asymFix)&&asymFix.turretPosX===0,
     "鏡像"+(skelIsExactMirror(asymFix)?"一致":"不一致")+
-    " 砲塔寄せ"+asymFix.turretPosX+"m（維持）");
+    " 砲塔寄せ"+asymFix.turretPosX+"m（中央）");
   var asymRight=cloneDesign(skelChiha);
   asymRight.skel.hull.rings[0][3]=[0.88,1.44,1.66];
   symmetrizeSkel(asymRight,"right");
@@ -27830,7 +27975,7 @@ function runDesignTests(){
      （sanitizeDesign）で左を正に鏡像へ直り、盛り上がりは
      反対側へ写らない。対称OFFではそのまま残る */
   var bulgeOn=cloneDesign(skelChiha);
-  bulgeOn.skelSymmetry=true;
+  bulgeOn.skelSymmetry=true;bulgeOn.mirror=true;bulgeOn.turretPosX=0.35;
   var bulgeLeftTop=bulgeOn.skel.hull.rings[0][2].slice();
   bulgeOn.skel.hull.rings[0][3]=[0.95,bulgeLeftTop[1]+0.45,1.60];
   bulgeOn.skel.hull.rings[1][3][1]+=0.40;
@@ -27838,13 +27983,13 @@ function runDesignTests(){
   bulgeOn.skel.hull.seg[0][3]=120;
   var bulgeFixed=sanitizeDesign(bulgeOn);
   var bulgeOff=cloneDesign(bulgeOn);
-  bulgeOff.skelSymmetry=false;
+  bulgeOff.skelSymmetry=false;bulgeOff.mirror=false;
   var bulgeKept=sanitizeDesign(bulgeOff);
   chk("左右対称ON 右側だけ盛り上がった保存データは読み込みで鏡像へ直る／OFFでは残る",
-    skelIsExactMirror(bulgeFixed)&&
+    skelIsExactMirror(bulgeFixed)&&bulgeFixed.turretPosX===0&&
     Math.abs(bulgeFixed.skel.hull.rings[0][3][1]-bulgeLeftTop[1])<0.001&&
     bulgeFixed.skel.hull.seg[0][3]===bulgeFixed.skel.hull.seg[0][1]&&
-    !skelIsExactMirror(bulgeKept)&&
+    !skelIsExactMirror(bulgeKept)&&bulgeKept.turretPosX===0.35&&
     bulgeKept.skel.hull.rings[0][3][1]>bulgeLeftTop[1]+0.4,
     "ON右上高さ"+bulgeFixed.skel.hull.rings[0][3][1].toFixed(2)+
     "m（左上"+bulgeLeftTop[1].toFixed(2)+"mと一致）／OFF右上高さ"+
@@ -27864,6 +28009,24 @@ function runDesignTests(){
     "上面35mm・鏡像"+(skelIsExactMirror(bulgePlate)?"一致":"不一致")+
     "／右上側面70mm・左上"+bulgePlate2.skel.hull.seg[0][1]+
     "mm・鏡像"+(skelIsExactMirror(bulgePlate2)?"一致":"不一致"));
+  /* フラグ食い違い（表示ON・骨格OFF等）と編集中データの修理：
+     skelSymmetry を正として mirror をそろえ、開いた時点で鏡像化する */
+  var desyncOff=cloneDesign(bulgeOn);
+  desyncOff.mirror=true;desyncOff.skelSymmetry=false;
+  var desyncOffFixed=sanitizeDesign(desyncOff);
+  var desyncOn=cloneDesign(bulgeOn);
+  desyncOn.mirror=false;desyncOn.skelSymmetry=true;
+  var desyncOnFixed=sanitizeDesign(desyncOn);
+  var editingAsym=cloneDesign(bulgeOn);
+  enforceDesignSymmetry(editingAsym,"left");
+  chk("左右対称 フラグ食い違いは統一され、編集中の非対称も開いた時点で鏡像・砲塔中央",
+    desyncOffFixed.mirror===false&&desyncOffFixed.skelSymmetry===false&&
+    !skelIsExactMirror(desyncOffFixed)&&
+    desyncOnFixed.mirror===true&&desyncOnFixed.skelSymmetry===true&&
+    skelIsExactMirror(desyncOnFixed)&&desyncOnFixed.turretPosX===0&&
+    skelIsExactMirror(editingAsym)&&editingAsym.turretPosX===0&&
+    editingAsym.mirror===true,
+    "OFF側は非対称維持／ON側と編集中は鏡像一致・砲塔中央");
   /* 装飾の十字ボタン移動（5cm刻み・範囲内） */
   var nudgeItem={x:0.10,y:1.20,z:0.30};
   attachNudgeItem(nudgeItem,"front");attachNudgeItem(nudgeItem,"left");
@@ -28264,6 +28427,7 @@ function runDesignTests(){
     bigVol.weight.toFixed(1)+"t・HP"+bigVol.hp+"・弾薬"+bigVol.ammo+"発");
   /* ---- 砲塔左右位置・無砲塔・機銃・装甲パーツ・角の丸み ---- */
   var offD=cloneDesign(DESIGN_PRESETS[3].design);
+  offD.skelSymmetry=false;offD.mirror=false;
   offD.turretPosX=0.4;
   var offStats=designStats(offD);
   var offJson=parseTankPreset(JSON.stringify(designToTankPreset(offD)));
@@ -28271,7 +28435,8 @@ function runDesignTests(){
     offStats.turretX>0.2&&offStats.diffRatio>0.01&&
     offStats.turnPenalty<1&&
     Math.abs(customVehicleForDesign(offD).turretX-offStats.turretX)<0.001&&
-    !!offJson.design&&Math.abs(offJson.design.turretPosX-0.4)<0.001,
+    !!offJson.design&&Math.abs(offJson.design.turretPosX-0.4)<0.001&&
+    offJson.design.skelSymmetry===false,
     "砲塔X"+offStats.turretX.toFixed(2)+"m 左右差"+
     (offStats.diffRatio*100).toFixed(1)+"% 旋回係数"+
     offStats.turnPenalty.toFixed(3));
@@ -30111,7 +30276,10 @@ function cloudApply(data){
       "lowpolyTankRecords1",JSON.stringify(data.records.records));}catch(e){}
   }
   saveDesignState();
-  if(G.state==="design")renderDesignContent();
+  if(G.state==="design"){
+    renderDesignContent();
+    if(typeof rebuildDesignPreview==="function")rebuildDesignPreview();
+  }
 }
 function cloudVersion(){
   try{return parseInt(localStorage.getItem(CLOUD_VERSION_KEY)||"0",10)||0;}
@@ -31709,15 +31877,19 @@ window.__game={G:G,renderer:renderer,camera:camera,scene:scene,
     pending:!!pullPendingTap};},
   setPullLock:setPullLock,pullCanPull:pullCanPull,
   pullProject:function(body,ring,pt){
-    var skel=pullSkeletonOf(designState.current);
+    var d=designState.current,skel=pullSkeletonOf(d);
     var yOff=body==="turret"?skelDeckY(skel):0;
+    var xOff=body==="turret"?pullTurretOffsetX(d,skel):0;
     var p=skel[body].rings[ring][pt];
-    return pullProjectLocal([p[0],p[1]+yOff,p[2]]);
+    return pullProjectLocal([p[0]+xOff,p[1]+yOff,p[2]]);
   },
   pullFacePoint:function(plateId){
     var d=designState.current,skel=pullSkeletonOf(d);
     var plate=skelPlateById(pullPlatesOf(d,skel),plateId);
-    return plate?pullProjectLocal(plate.centroid):null;
+    if(!plate)return null;
+    var c=plate.centroid.slice();
+    if(plate.body==="turret")c[0]+=pullTurretOffsetX(d,skel);
+    return pullProjectLocal(c);
   },
   aimPointerState:function(){return aimPointer;},
   hudTripState:function(){return hudTrip;},
