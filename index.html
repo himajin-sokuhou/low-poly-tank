@@ -6825,6 +6825,11 @@ function sanitizeDesign(raw){
   d.skel=sanitizeSkel(raw.skel,d);
   /* 骨格を手で編集済みか。未編集なら骨格へ切替時にパラメータ値から変換し直す */
   d.skelEdited=raw.skelEdited===true&&!!raw.skel;
+  /* 左右対称ONの骨格は、読み込み・統計・描画のどの入口でも正確な
+     鏡像にそろえる。片側だけ盛り上がった保存データ（旧版や
+     対称OFF時の編集が残ったもの）は、装甲・切り欠きと同じく
+     左を正として右を鏡像へ直す。対称OFFでは一切触らない */
+  if(d.skelSymmetry)skelEnforceSymmetry(d,"left",true);
   return d;
 }
 function designClassForWeight(weight){
@@ -7242,8 +7247,11 @@ function skelLastSide(){
 }
 /* 骨格全体を正確な左右鏡像にそろえる。side 側を正として反対側へ写す
    （平均は取らない）。砲塔の左右寄せ（turretPosX）は位置の設定なので
-   維持し、砲塔自体の形だけを中心軸で対称にする */
-function skelEnforceSymmetry(d,side){
+   維持し、砲塔自体の形だけを中心軸で対称にする。
+   shapeOnly=true ではリング頂点と板厚（seg）だけをそろえ、
+   かんたん側の mirror／装甲／切り欠きには触らない（読み込み時の
+   修理用。mirror OFF で左右別にした装甲・切り欠きを壊さない） */
+function skelEnforceSymmetry(d,side,shapeOnly){
   var right=side==="right";
   if(d.skel)["hull","turret"].forEach(function(bodyKey){
     var body=d.skel[bodyKey];
@@ -7263,6 +7271,7 @@ function skelEnforceSymmetry(d,side){
       });
     });
   });
+  if(shapeOnly)return;
   d.mirror=true;d.skelSymmetry=true;
   if(right)d.armor.hullLeft=cloneDesign(d.armor.hullRight);
   else d.armor.hullRight=cloneDesign(d.armor.hullLeft);
@@ -7932,6 +7941,11 @@ var designState={
   }catch(e){}
 })();
 function saveDesignState(){
+  /* 対称ONの編集中の車体は、保存前に鏡像へそろえてから残す
+     （片側だけ盛り上がった形を保存データに持ち越さない） */
+  if(designState.current&&designState.current.skelSymmetry&&
+     designState.current.skel)
+    skelEnforceSymmetry(designState.current,"left",true);
   /* 旧slotsは保存一覧の先頭3件の鏡（互換用） */
   designState.slots=[0,1,2].map(function(i){
     return designState.saved[i]?cloneDesign(designState.saved[i].design):null;
@@ -22333,6 +22347,9 @@ function selectSkelPlate(id,msg){
   drawSkelCanvas();
 }
 function setSkelPlateThicknessOn(d,id,value){
+  /* 対称ONで片側が盛り上がったまま板厚を変えても、盛り上がりを
+     反対側へ写さないよう、先に左を正として鏡像へ直してから変える */
+  if(d.skelSymmetry&&d.skel)skelEnforceSymmetry(d,"left",true);
   var st=designStats(d);
   var p=skelPlateById(st.plates,id);
   if(!p)return false;
@@ -23852,14 +23869,16 @@ function designStepOnce(path,dir){
     if(d.mirror&&path==="armor.hullLeft.slope")
       syncParamEditToSkel(d,"armor.hullRight.slope",value,next);
   }else if(d.mode!=="skel"&&path!=="engineHp")d.skelEdited=false;
-  /* 対称ONでは、編集した側を正に骨格を正確な鏡像へそろえる */
-  if(d.mirror&&d.skel){
+  /* 骨格の左右対称ONでは、編集した側を正に骨格を正確な鏡像へ
+     そろえる。mirror（かんたん側）だけOFFでも骨格の形は崩さない。
+     骨格対称OFFでは左右別々の形をそのまま残す */
+  if(d.skelSymmetry&&d.skel){
     var stepSide=(path.indexOf("hullRight")>=0||
       path.indexOf("Right")>=0)?"right"
       :((path.indexOf("hullLeft")>=0||path.indexOf("Left")>=0)
         ?"left":skelLastSide());
     skelNoteSide(stepSide);
-    skelEnforceSymmetry(d,stepSide);
+    skelEnforceSymmetry(d,stepSide,!d.mirror);
   }
   designState.current=sanitizeDesign(d);
   var after=designStats(designState.current);
@@ -25196,6 +25215,9 @@ function pullApplyToDesign(d,grab,value){
   var body=d.skel[grab.body];
   if(!body)return 0;
   var symmetry=!!d.skelSymmetry,applied=0,movedSide=null;
+  /* 対称ONで既に片側が盛り上がっていたら、引く前に左を正として
+     鏡像へ直す（盛り上がりを反対側へ写して両側を膨らませない） */
+  if(symmetry)skelEnforceSymmetry(d,"left",true);
   if(grab.kind==="face"){
     var plate=skelPlateById(pullPlatesOf(d,d.skel),grab.plateId);
     if(!plate||plate.mantlet)return 0;
@@ -27804,6 +27826,44 @@ function runDesignTests(){
     Math.abs(asymRightL[1]-1.44)<0.001&&
     Math.abs(asymRightL[2]-1.66)<0.001&&skelIsExactMirror(asymRight),
     "左上["+asymRightL.map(function(v){return v.toFixed(2);}).join(",")+"]");
+  /* 右側だけ盛り上がった保存データ：対称ONなら読み込み
+     （sanitizeDesign）で左を正に鏡像へ直り、盛り上がりは
+     反対側へ写らない。対称OFFではそのまま残る */
+  var bulgeOn=cloneDesign(skelChiha);
+  bulgeOn.skelSymmetry=true;
+  var bulgeLeftTop=bulgeOn.skel.hull.rings[0][2].slice();
+  bulgeOn.skel.hull.rings[0][3]=[0.95,bulgeLeftTop[1]+0.45,1.60];
+  bulgeOn.skel.hull.rings[1][3][1]+=0.40;
+  bulgeOn.skel.turret.rings[0][3][1]+=0.30;
+  bulgeOn.skel.hull.seg[0][3]=120;
+  var bulgeFixed=sanitizeDesign(bulgeOn);
+  var bulgeOff=cloneDesign(bulgeOn);
+  bulgeOff.skelSymmetry=false;
+  var bulgeKept=sanitizeDesign(bulgeOff);
+  chk("左右対称ON 右側だけ盛り上がった保存データは読み込みで鏡像へ直る／OFFでは残る",
+    skelIsExactMirror(bulgeFixed)&&
+    Math.abs(bulgeFixed.skel.hull.rings[0][3][1]-bulgeLeftTop[1])<0.001&&
+    bulgeFixed.skel.hull.seg[0][3]===bulgeFixed.skel.hull.seg[0][1]&&
+    !skelIsExactMirror(bulgeKept)&&
+    bulgeKept.skel.hull.rings[0][3][1]>bulgeLeftTop[1]+0.4,
+    "ON右上高さ"+bulgeFixed.skel.hull.rings[0][3][1].toFixed(2)+
+    "m（左上"+bulgeLeftTop[1].toFixed(2)+"mと一致）／OFF右上高さ"+
+    bulgeKept.skel.hull.rings[0][3][1].toFixed(2)+"m（盛り上がり維持）");
+  /* ②装甲の板厚編集でも形は崩れない：盛り上がったまま上面の
+     板厚を変えても鏡像に直り、左右の板厚もそろう */
+  var bulgePlate=cloneDesign(bulgeOn);
+  setSkelPlateThicknessOn(bulgePlate,"skel_hull_s0_top",35);
+  var bulgePlate2=cloneDesign(bulgeOn);
+  setSkelPlateThicknessOn(bulgePlate2,"skel_hull_s0_right_upper",70);
+  chk("左右対称ON 板厚を変えても左右の形は鏡像のまま（上面・右側面）",
+    skelIsExactMirror(bulgePlate)&&
+    bulgePlate.skel.hull.seg[0][2]===35&&
+    skelIsExactMirror(bulgePlate2)&&
+    bulgePlate2.skel.hull.seg[0][1]===70&&
+    bulgePlate2.skel.hull.seg[0][3]===70,
+    "上面35mm・鏡像"+(skelIsExactMirror(bulgePlate)?"一致":"不一致")+
+    "／右上側面70mm・左上"+bulgePlate2.skel.hull.seg[0][1]+
+    "mm・鏡像"+(skelIsExactMirror(bulgePlate2)?"一致":"不一致"));
   /* 装飾の十字ボタン移動（5cm刻み・範囲内） */
   var nudgeItem={x:0.10,y:1.20,z:0.30};
   attachNudgeItem(nudgeItem,"front");attachNudgeItem(nudgeItem,"left");
@@ -27977,6 +28037,7 @@ function runDesignTests(){
     "前面"+lockFrontOk+" 側面固定"+lockSideBlocked+" 輪固定"+lockRingBlocked+
     " 点"+lockVertOk+"/"+lockVertOther+" 解除"+lockOffOk);
   var asymSkel=cloneDesign(skelChiha);
+  asymSkel.skelSymmetry=false; /* OFFでは非対称のまま残る */
   asymSkel.skel.hull.rings[0][2][0]=-0.40;
   asymSkel.skel.hull.seg[0][1]=80;
   var asymDiff=Math.abs(designStats(asymSkel).diffRatio);
