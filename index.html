@@ -711,7 +711,7 @@
   .skelSegBtn.sel{border-color:var(--amber);color:#23180a;background:rgba(255,179,64,.94)}
   .skelSegBtn.selPrimary{box-shadow:inset 0 0 0 2.5px #ff6a55}
   .skelSegBtn:disabled{opacity:1;color:#b9c6a4;background:rgba(60,74,48,.4);border-color:rgba(214,226,180,.32)}
-  #skelCanvas{display:block;width:100%;height:252px;background:#2c3d24;border:1.5px solid var(--line);border-radius:9px;touch-action:none;cursor:grab}
+  #skelCanvas,#partSkelCanvas{display:block;width:100%;height:252px;background:#2c3d24;border:1.5px solid var(--line);border-radius:9px;touch-action:none;cursor:grab}
   #skelVertexInfo{font-size:14px;font-weight:800;color:var(--amber);line-height:1.5;padding:4px 2px 2px;font-variant-numeric:tabular-nums}
   .skelRingChip{display:block;margin:4px 0 6px;padding:5px 11px;border:1.5px solid var(--amber);border-radius:999px;background:rgba(255,179,64,.16);color:#ffd98a;font-size:13.5px;font-weight:800;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
   .plateGrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -721,7 +721,7 @@
   .plateBtn.sel{border-color:var(--amber);background:rgba(255,179,64,.17)}
   .plateBtn.opening{border-color:var(--red)}
   .plateBtn.opening .st{color:#ff9a7a}
-  @media (max-width:640px){.plateGrid{grid-template-columns:1fr}#skelCanvas{height:228px}}
+  @media (max-width:640px){.plateGrid{grid-template-columns:1fr}#skelCanvas,#partSkelCanvas{height:228px}}
   /* 骨格編集中もプレビューが主役（画面の40%以上）。編集は下パネルのスクロールで */
   @media (max-width:760px){
     #designHead{padding-left:8px;padding-right:8px}
@@ -766,7 +766,7 @@
     .finalCand .df{font-size:13px;line-height:1.45}
   }
   @media (max-height:720px){
-    #skelCanvas{height:196px}
+    #skelCanvas,#partSkelCanvas{height:196px}
   }
   /* 背の低い画面（実機のWebView）: 固定行を詰めて候補・パネルに高さを回す */
   @media (max-height:900px){
@@ -1140,7 +1140,7 @@
   #presetImportMsg{font-size:14.5px;font-weight:800;color:#ff9a7a;line-height:1.55;margin:2px 0 8px}
   #presetImportMsg:empty{display:none}
   /* 骨格エディタ：図の全点が安全帯より上で見えるよう詰める */
-  #skelCanvas{height:min(228px,32vh)}
+  #skelCanvas,#partSkelCanvas{height:min(228px,32vh)}
   .skelRingBar{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 7px}
   .skelRingAdd{grid-column:1/-1;min-height:56px;padding:6px 10px;border-radius:10px;border:2.5px solid var(--amber);background:rgba(255,179,64,.94);color:#23180a;font-size:17px;font-weight:800;cursor:pointer;font-family:inherit}
   .skelRingAdd:disabled{background:rgba(60,74,48,.4);border-color:rgba(214,226,180,.32);color:#b9c6a4}
@@ -2945,7 +2945,7 @@
           <li><b>主砲の口径・砲身の長さ</b>：大きいほど強いけど、重くて装填も遅くなる</li>
           <li><b>エンジン出力</b>：盛るほど速いけど、エンジン自体が重くなる</li>
           <li>履帯の幅で旋回の速さも変わるよ</li>
-          <li><b>同軸機銃・車体機銃（固定）</b>：戦闘中は機銃ボタン長押し（Fキー）でも、近距離の敵へ自動でも撃てる</li>
+          <li><b>機銃（同軸・固定）</b>：④装飾の「機銃」で装飾と同じようにドラッグして好きな場所に付けられる（複数可）。固定機銃は付けた向きを中心に左右±25°旋回。戦闘中は機銃ボタン長押し（Fキー）でも、近距離の敵へ自動でも撃てる。装飾・装甲パーツは選んで「骨格で形を変える」で立体の形自体も編集できる</li>
         </ul>
       </section>
       <section class="manualStep" id="manualStep4">
@@ -6107,6 +6107,52 @@ var DESIGN_TRACKS={
   standard:{id:"standard",label:"標準",weightDelta:0,turnCoef:1.0,accelCoef:1.0,width:0.38},
   wide:{id:"wide",label:"広い",weightDelta:0.4,turnCoef:1.1,accelCoef:0.95,width:0.50}
 };
+/* 履帯の形（足回り）。幅・高さ・長さは倍率、前後（front/rear）は
+   前端・後端の持ち上がり（m）、wheels は転輪の数（0=自動）。
+   幅広・長めは接地圧が下がって悪路・砂漠で減速しにくいが重く、
+   細身は軽くて加速が良い代わりに悪路で減速しやすい */
+function defaultTrackShape(){
+  return {width:1,height:1,length:1,front:0,rear:0,wheels:0,wheelSize:1};
+}
+function sanitizeTrackShape(raw){
+  var d=defaultTrackShape();
+  if(!raw||typeof raw!=="object")return d;
+  function num(v,def,lo,hi){
+    return Math.round(clamp(isFinite(v)?+v:def,lo,hi)*100)/100;
+  }
+  d.width=num(raw.width,1,0.6,1.7);
+  d.height=num(raw.height,1,0.7,1.35);
+  d.length=num(raw.length,1,0.85,1.15);
+  d.front=num(raw.front,0,-0.2,0.45);
+  d.rear=num(raw.rear,0,-0.2,0.45);
+  d.wheels=isFinite(raw.wheels)?clamp(Math.round(+raw.wheels),0,9):0;
+  if(d.wheels>0&&d.wheels<3)d.wheels=3;
+  d.wheelSize=num(raw.wheelSize,1,0.7,1.4);
+  return d;
+}
+function trackShapeOf(d){
+  return sanitizeTrackShape(d&&d.trackShape);
+}
+/* 履帯重量の倍率（標準形で1） */
+function trackShapeWeightCoef(shape){
+  var s=sanitizeTrackShape(shape);
+  return 0.5+0.5*s.width*s.length*(0.7+0.3*s.height)*
+    (0.85+0.15*s.wheelSize);
+}
+/* 悪路減速の効き方（小さいほど落ちにくい。標準形で1） */
+function trackShapeRoughCoef(shape){
+  var s=sanitizeTrackShape(shape);
+  return clamp(1/(Math.pow(s.width,0.7)*Math.pow(s.length,0.4)),
+    0.55,1.6);
+}
+function trackShapeTurnCoef(shape){
+  var s=sanitizeTrackShape(shape);
+  return (1+(s.width-1)*0.08)*(1-(s.length-1)*0.5);
+}
+function trackShapeAccelCoef(shape){
+  var s=sanitizeTrackShape(shape);
+  return (1-(s.width-1)*0.06)*(1-(s.height-1)*0.05);
+}
 /* 防盾の形（設計モード③武装で選ぶ。初心者モードは標準）。
    areaCoef=板面積の倍率（重量は面積×厚さ×7.85の共通式）、
    effCoef=厚さの効き方（丸型は傾斜で実効が上がる）、
@@ -6155,11 +6201,11 @@ function suspensionOfTank(t){
    砂漠の砂・雪・森の地面などで落ちる分を、サスペンションで緩める */
 var STAGE_ROUGH={desert:0.90,snow:0.93,forest:0.95,hills:0.96,
   ruins:0.97,city:0.98,nightcity:0.98};
-function roughFactorFor(stageId,suspensionId){
+function roughFactorFor(stageId,suspensionId,trackShape){
   var base=STAGE_ROUGH[stageId];
   if(base==null)return 1;
   var susp=DESIGN_SUSPENSIONS[suspensionId]||DESIGN_SUSPENSIONS.leaf;
-  return 1-(1-base)*susp.roughCoef;
+  return 1-(1-base)*susp.roughCoef*trackShapeRoughCoef(trackShape);
 }
 /* 軽さボーナス：自車が軽いほど戦闘スコアの倍率が高い */
 function lightnessBonus(weight){
@@ -6228,9 +6274,10 @@ function makeDesign(name,baseL,baseW,baseH,armor,shape,caliber,barrel,engineHp,t
     equip:{sandShield:false,aaMg:false,spareTrack:false},
     chamfer:zeroChamfer(),
     shape:shape,turretScaleL:1,turretScaleW:1,turretScaleH:1,turretPos:0,turretPosX:0,
-    mg:{coax:false,hull:"none"},armorParts:[],cornerRound:0,
+    mg:{coax:false,hull:"none"},mgMounts:[],armorParts:[],cornerRound:0,
     caliber:caliber,barrel:barrel,engineHp:engineHp,
-    track:track,paint:paint,mantletType:"standard",suspension:"leaf"};
+    track:track,trackShape:defaultTrackShape(),
+    paint:paint,mantletType:"standard",suspension:"leaf"};
 }
 var DESIGN_PRESETS=[
   {id:"hago",name:"戦車A",targetWeight:7.4,
@@ -6344,9 +6391,147 @@ function sanitizeMg(raw){
   }
   return out;
 }
+/* 機銃の取り付け（装飾と同じドラッグ配置）。同軸・固定とも複数付けられ、
+   座標（砲塔正面時の車体ローカルm）・貼った面の向き ry・その場で回した
+   向き rot・傾き tilt を保持する。座標が無い同軸は防盾の定位置（主砲と
+   一緒に回る）、座標が無い固定は車体正面の定位置（pos）になる。
+   旧データ（mg:{coax,hull} だけ）からは定位置の機銃を生成する */
+var MG_MOUNT_MAX=6;
+function sanitizeMgMounts(raw,legacyMg){
+  if(!Array.isArray(raw)||!raw.length){
+    var mg=sanitizeMg(legacyMg),out=[];
+    if(mg.coax)out.push({kind:"coax",mount:"turret",tilt:0,size:1});
+    if(mg.hull!=="none")
+      out.push({kind:"fixed",mount:"hull",pos:mg.hull,tilt:0,size:1});
+    return out;
+  }
+  return raw.filter(function(e){return e&&typeof e==="object";})
+    .slice(0,MG_MOUNT_MAX).map(function(e){
+    var kind=e.kind==="fixed"?"fixed":"coax";
+    var out={kind:kind,
+      mount:(e.mount==="turret"||e.mount==="hull")?e.mount
+        :(kind==="coax"?"turret":"hull"),
+      tilt:clamp(isFinite(e.tilt)?Math.round(+e.tilt):0,-30,45),
+      size:Math.round(attachSizeOf("mg",e)*100)/100};
+    if(MG_HULL_POS.some(function(p){return p[0]===e.pos&&p[0]!=="none";}))
+      out.pos=e.pos;
+    if(isFinite(e.x)&&isFinite(e.y)&&isFinite(e.z)){
+      out.x=clamp(+e.x,-2.6,2.6);out.y=clamp(+e.y,0,3.8);
+      out.z=clamp(+e.z,-4.6,4.6);
+      if(isFinite(e.ry))out.ry=+e.ry;
+    }
+    if(normalizeAttachRot(e.rot))out.rot=normalizeAttachRot(e.rot);
+    return out;
+  });
+}
+/* 旧形式 mg の要約（互換用。同軸があるか・固定の定位置） */
+function mgLegacyOf(mounts){
+  var out={coax:false,hull:"none"};
+  (mounts||[]).forEach(function(m){
+    if(m.kind==="coax")out.coax=true;
+    else if(out.hull==="none")
+      out.hull=m.pos||"frontCenter";
+  });
+  return out;
+}
+function mgMountWeight(m){
+  return MG_WEIGHT+(m.kind==="fixed"?0.02:0);
+}
 function mgWeight(d){
-  var mg=sanitizeMg(d&&d.mg);
-  return (mg.coax?MG_WEIGHT:0)+(mg.hull!=="none"?MG_WEIGHT+0.02:0);
+  var w=0;
+  sanitizeMgMounts(d&&d.mgMounts,d&&d.mg).forEach(function(m){
+    w+=mgMountWeight(m);});
+  return w;
+}
+/* ---- 装飾・装甲パーツの骨格（パーツ自体の形） ----
+   車体・砲塔の骨格と同じ「リング（断面6頂点）」でパーツの立体を定義する。
+   座標はパーツローカルm（x右/y上/z前。装甲は背面が原点で+Zが外向き、
+   細部は底面が原点）。リングは前→後の順で2〜6本。
+   areaCoef は骨格化した時点で従来の面積と一致させる係数（装甲用） */
+function sanitizePartSkel(raw){
+  if(!raw||typeof raw!=="object"||!Array.isArray(raw.rings)||
+     raw.rings.length<2||raw.rings.length>6)return null;
+  var rings=[];
+  for(var i=0;i<raw.rings.length;i++){
+    var ring=raw.rings[i];
+    if(!Array.isArray(ring)||ring.length!==6)return null;
+    var out=[];
+    for(var j=0;j<6;j++){
+      var p=ring[j];
+      if(!Array.isArray(p)||p.length<3||!isFinite(p[0])||
+         !isFinite(p[1])||!isFinite(p[2]))return null;
+      out.push([
+        Math.round(clamp(+p[0],-1.6,1.6)*1000)/1000,
+        Math.round(clamp(+p[1],-0.2,2.2)*1000)/1000,
+        Math.round(clamp(+p[2],-1.6,1.6)*1000)/1000]);
+    }
+    rings.push(out);
+  }
+  var skel={rings:rings};
+  if(isFinite(raw.areaCoef)&&raw.areaCoef>0)
+    skel.areaCoef=clamp(+raw.areaCoef,0.2,5);
+  return skel;
+}
+function partSkelCenter(skel){
+  var c=[0,0,0],cnt=0;
+  skel.rings.forEach(function(ring){ring.forEach(function(p){
+    c[0]+=p[0];c[1]+=p[1];c[2]+=p[2];cnt++;});});
+  return [c[0]/cnt,c[1]/cnt,c[2]/cnt];
+}
+/* 前面（先頭リング）の法線と、前面・背面キャップの平均面積 */
+function partSkelFront(skel){
+  var center=partSkelCenter(skel);
+  function capGeom(ring){
+    var upper=skelQuadGeom([ring[1],ring[2],ring[3],ring[4]],center);
+    var lower=skelQuadGeom([ring[0],ring[1],ring[4],ring[5]],center);
+    return {area:upper.area+lower.area,normal:upper.normal};
+  }
+  var front=capGeom(skel.rings[0]);
+  var rear=capGeom(skel.rings[skel.rings.length-1]);
+  return {normal:front.normal,area:(front.area+rear.area)/2};
+}
+function partSkelRing(hw,yBot,yMid,yTop,zBot,zMid,zTop){
+  function r3(v){return Math.round(v*1000)/1000;}
+  return [[-hw,yBot,zBot],[-hw,yMid,zMid],[-hw,yTop,zTop],
+          [hw,yTop,zTop],[hw,yMid,zMid],[hw,yBot,zBot]]
+    .map(function(p){return [r3(p[0]),r3(p[1]),r3(p[2])];});
+}
+/* 細部パーツの初期骨格（種類ごとの大体の大きさの箱） */
+var DETAIL_SKEL_BOX={
+  antennaHorseshoe:[0.5,0.5,0.9],antennaRod:[0.16,1.5,0.16],
+  storageBox:[0.9,0.5,0.45],shovel:[1.1,0.16,0.36],
+  jack:[0.6,0.4,0.24],headlight:[0.38,0.36,0.24],
+  exhaustPipe:[0.24,0.28,1.5],spareTrack:[0.36,0.42,0.22],
+  log:[1.5,0.36,0.36],towCable:[0.85,0.85,0.12],
+  fireExt:[0.24,0.62,0.24],spareWheel:[0.8,0.8,0.22],
+  rivet:[0.1,0.1,0.06],rivetRow:[0.9,0.1,0.06]};
+function defaultDetailSkel(type){
+  var b=DETAIL_SKEL_BOX[type]||[0.6,0.5,0.4];
+  return {rings:[
+    partSkelRing(b[0]/2,0,b[1]/2,b[1],b[2]/2,b[2]/2,b[2]/2),
+    partSkelRing(b[0]/2,0,b[1]/2,b[1],-b[2]/2,-b[2]/2,-b[2]/2)]};
+}
+/* 装甲パーツの初期骨格（形ごとの立体。面積は従来値に合わせる） */
+function defaultArmorSkel(p){
+  var sp=ARMOR_PART_SHAPES[p.shape],hw=sp.w/2,hh=sp.h/2,rings;
+  if(p.shape==="wedge"){
+    rings=[partSkelRing(hw,-hh,0,hh,0.42,0.24,0.05),
+           partSkelRing(hw,-hh,0,hh,0,0,0)];
+  }else if(p.shape==="box"){
+    rings=[partSkelRing(hw*0.82,-hh*0.8,0,hh*0.8,0.4,0.4,0.4),
+           partSkelRing(hw,-hh,0,hh,0,0,0)];
+  }else if(p.shape==="round"){
+    rings=[partSkelRing(hw*0.6,-hh*0.6,0,hh*0.6,0.28,0.28,0.28),
+           partSkelRing(hw,-hh,0,hh,0,0,0)];
+  }else{
+    var depth=clamp(p.t*0.004,0.05,0.35)+0.03;
+    rings=[partSkelRing(hw,-hh,0,hh,depth,depth,depth),
+           partSkelRing(hw,-hh,0,hh,0,0,0)];
+  }
+  var skel={rings:rings};
+  var area=partSkelFront(skel).area;
+  if(area>0.001)skel.areaCoef=Math.round(sp.area/area*1000)/1000;
+  return skel;
 }
 var ARMOR_PART_MAX=6;
 var ARMOR_PART_SHAPES={
@@ -6374,10 +6559,17 @@ function sanitizeArmorParts(raw){
     if(normalizeAttachRot(e.rot))out.rot=normalizeAttachRot(e.rot);
     if(typeof e.baseFace==="string"&&e.baseFace)
       out.baseFace=e.baseFace.slice(0,48);
+    var skel=sanitizePartSkel(e.skel);
+    if(skel)out.skel=skel;
     return out;
   });
 }
 function armorPartArea(p){
+  /* 骨格編集した形は前面・背面キャップの平均面積がそのまま効く */
+  if(p.skel){
+    var coef=p.skel.areaCoef||1;
+    return partSkelFront(p.skel).area*coef*p.size*p.size;
+  }
   return ARMOR_PART_SHAPES[p.shape].area*p.size*p.size;
 }
 /* 重量は共通式：面積×厚さ×7.85t/m³ */
@@ -6395,9 +6587,19 @@ function armorPartsWeight(d){
    形そのものの傾斜も法線に足す */
 function armorPartNormal(p){
   var psi=(p.ry||0)+normalizeAttachRot(p.rot)*DEG;
-  var tilt=(p.tilt+ARMOR_PART_SHAPES[p.shape].faceTilt)*DEG;
-  return [Math.cos(tilt)*Math.sin(psi),Math.sin(tilt),
-    Math.cos(tilt)*Math.cos(psi)];
+  if(p.skel){
+    /* 骨格の前面法線を、傾き→向きの順に回して車体ローカルへ */
+    var n=partSkelFront(p.skel).normal;
+    var tilt=p.tilt*DEG,ct=Math.cos(tilt),st=Math.sin(tilt);
+    var y1=n[1]*ct+n[2]*st,z1=-n[1]*st+n[2]*ct;
+    var cp=Math.cos(psi),sp=Math.sin(psi);
+    var out=[n[0]*cp+z1*sp,y1,-n[0]*sp+z1*cp];
+    var len=Math.hypot(out[0],out[1],out[2])||1;
+    return [out[0]/len,out[1]/len,out[2]/len];
+  }
+  var tilt2=(p.tilt+ARMOR_PART_SHAPES[p.shape].faceTilt)*DEG;
+  return [Math.cos(tilt2)*Math.sin(psi),Math.sin(tilt2),
+    Math.cos(tilt2)*Math.cos(psi)];
 }
 /* 装甲パーツの判定面：厚さ＋下の装甲（baseFace の厚さ）。
    実効装甲＝合計厚さ÷cosθ、70°以上跳弾は既存 penCalc のまま */
@@ -6458,7 +6660,8 @@ function attachMountOf(item){
   return "hull";
 }
 function attachSizeLimits(kind){
-  return kind==="sub"?[0.5,2.0]:(kind==="armor"?[0.5,2.2]:[0.4,2.4]);
+  return kind==="sub"?[0.5,2.0]:(kind==="armor"?[0.5,2.2]
+    :(kind==="mg"?[0.6,1.8]:[0.4,2.4]));
 }
 function attachSizeOf(kind,item){
   var lim=attachSizeLimits(kind);
@@ -6528,7 +6731,8 @@ var DECO_POS=[["turret","砲塔の横"],["hull","車体の横"],["rear","砲塔�
 var DETAIL_TYPES=[["antennaHorseshoe","アンテナ（馬蹄形）"],["antennaRod","アンテナ（棒型）"],
   ["storageBox","収納箱"],["shovel","工具（シャベル）"],["jack","工具（ジャッキ）"],
   ["headlight","ヘッドライト"],["exhaustPipe","排気管・マフラー"],["spareTrack","予備履帯リンク"],
-  ["log","丸太"],["towCable","牽引ケーブル"],["fireExt","消火器"],["spareWheel","予備転輪"]];
+  ["log","丸太"],["towCable","牽引ケーブル"],["fireExt","消火器"],["spareWheel","予備転輪"],
+  ["rivet","リベット（1個）"],["rivetRow","リベット列（7個）"]];
 var DETAIL_POS=[["hullFront","車体の前"],["hullLeft","車体の左"],["hullRight","車体の右"],
   ["hullRear","車体の後ろ"],["turretLeft","砲塔の左"],["turretRight","砲塔の右"],
   ["turretRear","砲塔の後ろ"],["turretTop","砲塔の上"]];
@@ -6584,16 +6788,25 @@ function sanitizeDesign(raw){
   /* 砲塔の左右位置（-左／+右、m）。非対称配置用で、保存・JSONにも残る */
   d.turretPosX=Math.round(clamp(isFinite(raw.turretPosX)?+raw.turretPosX:0,
     -0.8,0.8)*100)/100;
-  d.mg=sanitizeMg(raw.mg);
+  /* 機銃は取り付けリストが正。旧データは定位置の機銃として生成し、
+     mg（旧形式）は互換用の要約として常に同期する */
+  d.mgMounts=sanitizeMgMounts(raw.mgMounts,raw.mg);
+  d.mg=mgLegacyOf(d.mgMounts);
   d.cornerRound=Math.round(clamp(isFinite(raw.cornerRound)?
     +raw.cornerRound:0,0,1)*100)/100;
   d.armorParts=sanitizeArmorParts(raw.armorParts);
-  /* 無砲塔では砲塔が無いので、装甲パーツは車体付けに寄せる */
-  if(d.shape==="none")d.armorParts.forEach(function(p){p.mount="hull";});
+  /* 無砲塔では砲塔が無いので、装甲パーツは車体付けに寄せる。
+     自由配置した機銃も車体付けに寄せる（定位置の同軸は防盾のまま） */
+  if(d.shape==="none"){
+    d.armorParts.forEach(function(p){p.mount="hull";});
+    d.mgMounts.forEach(function(m){
+      if(isFinite(m.x))m.mount="hull";});
+  }
   d.caliber=DESIGN_GUNS[raw.caliber]?+raw.caliber:57;
   d.barrel=DESIGN_BARRELS[raw.barrel]?+raw.barrel:40;
   d.engineHp=clamp(isFinite(raw.engineHp)?Math.round(+raw.engineHp):170,50,2000);
   d.track=DESIGN_TRACKS[raw.track]?raw.track:"standard";
+  d.trackShape=sanitizeTrackShape(raw.trackShape);
   d.mantletType=DESIGN_MANTLETS[raw.mantletType]?raw.mantletType:"standard";
   d.suspension=DESIGN_SUSPENSIONS[raw.suspension]?raw.suspension:"leaf";
   d.paint=MARKING_SCHEMES[raw.paint]?raw.paint:"chiha_early";
@@ -7096,7 +7309,7 @@ function skeletonStats(d){
     equip:designEquipWeight(d),
     gun:d.caliber*d.caliber*bar.penCoef*0.00035,
     engine:0.3+d.engineHp*0.004,
-    tracks:2.2*(L/5.5)*(W/2.3),
+    tracks:2.2*(L/5.5)*(W/2.3)*trackShapeWeightCoef(d.trackShape),
     crew:1.0,
     trackWidth:DESIGN_TRACKS[d.track].weightDelta,
     suspension:suspensionOf(d).weightDelta
@@ -7130,8 +7343,10 @@ function skeletonStats(d){
   var diffRatio=weight?sideDiff/weight:0;
   var turnPenalty=asymmetryTurnPenalty(diffRatio);
   var turnRateDeg=clamp(45*Math.pow(pw/11.49,0.25),30,90)*
-    DESIGN_TRACKS[d.track].turnCoef*susp.turnCoef*turnPenalty;
-  var accel=0.07*pw*DESIGN_TRACKS[d.track].accelCoef*susp.accelCoef;
+    DESIGN_TRACKS[d.track].turnCoef*susp.turnCoef*turnPenalty*
+    trackShapeTurnCoef(d.trackShape);
+  var accel=0.07*pw*DESIGN_TRACKS[d.track].accelCoef*susp.accelCoef*
+    trackShapeAccelCoef(d.trackShape);
   var faces=skelFaces(plates,d);
   sanitizeSubTurrets(d.subTurrets).forEach(function(st,i){
     faces.push({id:"subturret"+i,part:"hull",partId:"hull",
@@ -7277,7 +7492,7 @@ function designStats(raw){
     turret:d.shape==="none"?0.3:0.8*d.turretScaleL*d.turretScaleW*d.turretScaleH,
     gun:d.caliber*d.caliber*bar.penCoef*0.00035,
     engine:0.3+d.engineHp*0.004,
-    tracks:2.2*(L/5.5)*(W/2.3),
+    tracks:2.2*(L/5.5)*(W/2.3)*trackShapeWeightCoef(d.trackShape),
     crew:1.0,
     equip:designEquipWeight(d),
     trackWidth:DESIGN_TRACKS[d.track].weightDelta,
@@ -7337,8 +7552,10 @@ function designStats(raw){
   var diffRatio=weight?sideDiff/weight:0;
   var turnPenalty=asymmetryTurnPenalty(diffRatio);
   var turnRateDeg=clamp(45*Math.pow(pw/11.49,0.25),30,90)*
-    DESIGN_TRACKS[d.track].turnCoef*susp.turnCoef*turnPenalty;
-  var accel=0.07*pw*DESIGN_TRACKS[d.track].accelCoef*susp.accelCoef;
+    DESIGN_TRACKS[d.track].turnCoef*susp.turnCoef*turnPenalty*
+    trackShapeTurnCoef(d.trackShape);
+  var accel=0.07*pw*DESIGN_TRACKS[d.track].accelCoef*susp.accelCoef*
+    trackShapeAccelCoef(d.trackShape);
   var faces=designFaces(d);
   function eff(id){
     var f=faceInList(faces,id);
@@ -7860,7 +8077,7 @@ function totalSaveCount(){
     designState.parts.turret.length+designState.detailSets.length;
 }
 var HULL_PART_KEYS=["baseL","baseW","baseH","scaleL","scaleW","scaleH",
-  "addFront","addSkirt","track","engineHp","smoke","paint","suspension",
+  "addFront","addSkirt","track","trackShape","engineHp","smoke","paint","suspension",
   "cornerRound"];
 var TURRET_PART_KEYS=["shape","turretScaleL","turretScaleW","turretScaleH",
   "turretPos","turretPosX","caliber","barrel","addTurret","mantletType"];
@@ -7884,8 +8101,10 @@ function extractPart(kind,design){
     return attachMountOf(p)===kind;}));
   out.subTurrets=cloneDesign(d.subTurrets.filter(function(s){
     return attachMountOf(s)===kind;}));
-  /* 機銃：同軸は砲塔と一緒、車体固定機銃は車体と一緒に保存する */
+  /* 機銃：付けた部位について行く（定位置の同軸は砲塔と一緒） */
   out.mg=kind==="turret"?{coax:d.mg.coax}:{hull:d.mg.hull};
+  out.mgMounts=cloneDesign(d.mgMounts.filter(function(m){
+    return attachMountOf(m)===kind;}));
   out.armorParts=cloneDesign(d.armorParts.filter(function(p){
     return attachMountOf(p)===kind;}));
   /* 骨格方式のときだけ骨格そのものを保存する。パラメータ方式では
@@ -7918,11 +8137,17 @@ function applyPart(kind,partData,design){
     d.subTurrets=d.subTurrets.filter(function(s){
       return attachMountOf(s)!==kind;}).concat(cloneDesign(partData.subTurrets));
   }
-  if(partData.mg&&typeof partData.mg==="object"){
+  if(Array.isArray(partData.mgMounts)){
+    d.mgMounts=d.mgMounts.filter(function(m){
+      return attachMountOf(m)!==kind;})
+      .concat(cloneDesign(partData.mgMounts)).slice(0,MG_MOUNT_MAX);
+    d.mg=mgLegacyOf(d.mgMounts);
+  }else if(partData.mg&&typeof partData.mg==="object"){
     if(kind==="turret"&&partData.mg.coax!=null)
       d.mg.coax=partData.mg.coax===true;
     if(kind==="hull"&&partData.mg.hull!=null)
       d.mg.hull=partData.mg.hull;
+    d.mgMounts=sanitizeMgMounts(null,d.mg);
   }
   if(Array.isArray(partData.armorParts)){
     d.armorParts=d.armorParts.filter(function(p){
@@ -10333,11 +10558,58 @@ function sanitizeDetailParts(raw){
     }
     /* ユーザーが回した向き（度）。定位置・自由座標どちらでも保持する */
     if(normalizeAttachRot(e.rot))out.rot=normalizeAttachRot(e.rot);
+    /* 骨格編集した形（リングと点） */
+    var skel=sanitizePartSkel(e.skel);
+    if(skel)out.skel=skel;
     return out;
   });
 }
 function detailPartsWeight(parts){
-  return Math.min(0.1,sanitizeDetailParts(parts).length*0.01);
+  /* リベットはごく小さいので重さはほぼ無視（1個0.001t・列0.005t） */
+  var w=0;
+  sanitizeDetailParts(parts).forEach(function(p){
+    w+=p.type==="rivet"?0.001:(p.type==="rivetRow"?0.005:0.01);
+  });
+  return Math.min(0.1,w);
+}
+/* パーツ骨格（リング列）→ 立体ジオメトリ。リング間の6面と
+   前後のキャップ（上下2枚ずつ）で閉じた立体にする */
+function partSkelGeo(skel){
+  var center=partSkelCenter(skel),pos=[],nor=[],uv=[];
+  function quad(pts){
+    var g=skelQuadGeom(pts,center);
+    [0,1,2,0,2,3].forEach(function(i){
+      var p=g.pts[i];
+      pos.push(p[0],p[1],p[2]);
+      nor.push(g.normal[0],g.normal[1],g.normal[2]);
+      uv.push((p[0]+p[2])*0.8,p[1]*0.8);
+    });
+  }
+  for(var i=0;i<skel.rings.length-1;i++){
+    var r0=skel.rings[i],r1=skel.rings[i+1];
+    SKEL_EDGES.forEach(function(edge){
+      quad([r0[edge.a],r0[edge.b],r1[edge.b],r1[edge.a]]);
+    });
+  }
+  [skel.rings[0],skel.rings[skel.rings.length-1]].forEach(function(ring){
+    quad([ring[1],ring[2],ring[3],ring[4]]);
+    quad([ring[0],ring[1],ring[4],ring[5]]);
+  });
+  var geo=new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute("normal",new THREE.Float32BufferAttribute(nor,3));
+  geo.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+  return geo;
+}
+function partSkelMesh(skel,colorHex){
+  var grp=new THREE.Group();
+  var mesh=new THREE.Mesh(partSkelGeo(skel),
+    new THREE.MeshStandardMaterial({color:colorHex,roughness:0.85,
+      metalness:0.08,flatShading:true,side:THREE.DoubleSide}));
+  mesh.castShadow=true;mesh.receiveShadow=true;
+  mesh.userData.deco=true;
+  grp.add(mesh);
+  return grp;
 }
 function detailPartMesh(type,color){
   var g=new THREE.Group(),m=mat(new THREE.Color(color).getHex(),0.85),
@@ -10383,6 +10655,18 @@ function detailPartMesh(type,color){
   }else if(type==="fireExt"){
     add(new THREE.Mesh(cylGeo(0.11,0.11,0.5,9),mat(0xb03a2e,0.7)),0,0.26,0);
     add(new THREE.Mesh(cylGeo(0.03,0.03,0.14,6),dark),0,0.56,0);
+  }else if(type==="rivet"||type==="rivetRow"){
+    /* リベット（小さい丸い鋲）。列は横一列に7個、◀▶で列の向きを回せる。
+       表面から+Z方向へ少し盛り上がる */
+    var count=type==="rivetRow"?7:1;
+    for(var ri=0;ri<count;ri++){
+      var rx=(ri-(count-1)/2)*0.13;
+      var base=new THREE.Mesh(cylGeo(0.05,0.055,0.025,10),dark);
+      add(base,rx,0.05,0.012,Math.PI/2,0,0);
+      var dome=new THREE.Mesh(new THREE.SphereGeometry(0.045,10,8),m);
+      dome.scale.set(1,1,0.6);
+      add(dome,rx,0.05,0.03);
+    }
   }else{ /* spareWheel */
     var wh=new THREE.Mesh(new THREE.TorusGeometry(0.3,0.1,8,16),dark);
     add(wh,0,0.4,0);
@@ -10433,7 +10717,10 @@ function applyDetailParts(model,parts){
   if(!model.attachMeshes)model.attachMeshes=[];
   parts.forEach(function(part,i){
     var sp=spots[part.pos]||spots.hullLeft;
-    var mesh=detailPartMesh(part.type,part.color);
+    /* 骨格編集した形があれば、その立体をそのまま出す */
+    var mesh=part.skel
+      ?partSkelMesh(part.skel,new THREE.Color(part.color).getHex())
+      :detailPartMesh(part.type,part.color);
     var rotRad=normalizeAttachRot(part.rot)*Math.PI/180;
     var mount=inferAttachMount(part,W,L,hullTop);
     var baseRy=sp[3],vx,vy,vz;
@@ -10629,6 +10916,8 @@ function addSubTurretMeshes(model,design){
    判定面は designFaces / skeletonStats の armorpart{i} と対応し、
    メッシュに当たった弾はパーツ厚さ＋下の装甲で判定される */
 function armorPartMesh(p){
+  /* 骨格編集した形があれば、その立体をそのまま出す（判定面も同じ形） */
+  if(p.skel)return partSkelMesh(p.skel,0x64684e);
   var sp=ARMOR_PART_SHAPES[p.shape];
   var grp=new THREE.Group();
   var material=new THREE.MeshStandardMaterial({color:0x64684e,
@@ -10705,30 +10994,82 @@ function addArmorPartMeshes(model,design){
       mount:mount,baseRy:p.ry||0});
   });
 }
-/* 車体正面の固定機銃（ボールマウント）。左右±25°・上下限定で首を振る */
-function addHullMgMesh(model,design,L,hullTop,bodyW){
-  if(!model||!design)return;
-  var mg=sanitizeMg(design.mg);
-  model.hullMg=null;model.hullMgMuzzle=null;
-  if(mg.hull==="none")return;
-  var x=mg.hull==="frontLeft"?-bodyW*0.30
-    :(mg.hull==="frontRight"?bodyW*0.30:0);
+/* 機銃の立体（ボールマウント＋銃身）。原点が取り付け点、+Zが銃口方向 */
+function mgMountMesh(def){
   var grp=new THREE.Group();
-  grp.position.set(x,hullTop*0.78,L/2-0.02);
   var ball=new THREE.Mesh(new THREE.SphereGeometry(0.15,12,10),
     mat(0x3a3d30,0.8));
   ball.castShadow=true;
   grp.add(ball);
-  var barrel=new THREE.Mesh(cylGeo(0.024,0.03,0.85,6),mat(0x22221e,0.6));
+  if(def.kind==="fixed"){
+    var housing=new THREE.Mesh(boxGeo(0.24,0.24,0.30),mat(0x4c5040,0.85));
+    housing.position.set(0,0,-0.10);
+    housing.castShadow=true;
+    grp.add(housing);
+  }
+  var barrel=new THREE.Mesh(cylGeo(0.024,0.032,0.85,6),mat(0x22221e,0.6));
   barrel.rotation.x=Math.PI/2;
   barrel.position.set(0,0,0.48);
   grp.add(barrel);
+  var jacket=new THREE.Mesh(cylGeo(0.05,0.05,0.22,8),mat(0x2e2c26,0.7));
+  jacket.rotation.x=Math.PI/2;
+  jacket.position.set(0,0,0.16);
+  grp.add(jacket);
   var muzzle=new THREE.Object3D();
   muzzle.position.set(0,0,0.95);
   grp.add(muzzle);
-  (model.body||model.group).add(grp);
-  model.hullMg=grp;
-  model.hullMgMuzzle=muzzle;
+  grp.userData.muzzle=muzzle;
+  return grp;
+}
+/* 機銃を全部付ける。自由配置は表面の座標へ（砲塔付けは砲塔と一緒に回る）、
+   定位置の同軸は防盾へ（主砲と一緒に回る）、定位置の固定は車体正面へ */
+function addMgMountMeshes(model,design,L,hullTop,bodyW){
+  if(!model||!design)return;
+  var mounts=sanitizeMgMounts(design.mgMounts,design.mg);
+  model.mgMeshes=[];
+  model.hullMg=null;model.hullMgMuzzle=null;
+  if(!mounts.length)return;
+  if(!model.attachMeshes)model.attachMeshes=[];
+  var mantType=mantletOf(design);
+  var mantW=(0.55+(design.caliber||57)*0.0042)*mantType.wCoef;
+  mounts.forEach(function(def,i){
+    var grp=mgMountMesh(def);
+    var mount=attachMountOf(def);
+    grp.rotation.order="YXZ";
+    if(isFinite(def.x)&&isFinite(def.y)&&isFinite(def.z)){
+      var lp=attachLocalPos(model,mount,def.x,def.y,def.z);
+      grp.position.set(lp.x,lp.y,lp.z);
+      grp.rotation.y=(def.ry||0)+normalizeAttachRot(def.rot)*DEG;
+      grp.rotation.x=-(def.tilt||0)*DEG;
+      attachParentFor(model,mount).add(grp);
+    }else if(def.kind==="coax"){
+      mount="turret";
+      grp.position.set(mantW*0.34,-0.05,0.20);
+      grp.rotation.y=normalizeAttachRot(def.rot)*DEG;
+      grp.rotation.x=-(def.tilt||0)*DEG;
+      (model.barrelGrp||model.turret||model.group).add(grp);
+      if(!model.coaxMuzzle)model.coaxMuzzle=grp.userData.muzzle;
+    }else{
+      mount="hull";
+      var x=def.pos==="frontLeft"?-bodyW*0.30
+        :(def.pos==="frontRight"?bodyW*0.30:0);
+      grp.position.set(x,hullTop*0.78,L/2-0.02);
+      grp.rotation.y=normalizeAttachRot(def.rot)*DEG;
+      grp.rotation.x=-(def.tilt||0)*DEG;
+      (model.body||model.group).add(grp);
+      if(!model.hullMg){
+        model.hullMg=grp;model.hullMgMuzzle=grp.userData.muzzle;
+      }
+    }
+    grp.scale.setScalar(attachSizeOf("mg",def));
+    grp.traverse(function(m){
+      m.userData.attachKind="mg";m.userData.attachIndex=i;
+    });
+    model.mgMeshes.push({group:grp,muzzle:grp.userData.muzzle,
+      def:def,mount:mount});
+    model.attachMeshes.push({kind:"mg",index:i,group:grp,
+      mount:mount,baseRy:def.ry||0});
+  });
 }
 
 /* ============================================================
@@ -10806,34 +11147,57 @@ function updateSmokeButton(){
 /* 副砲塔の手動発射（「副砲」ボタン）。照準方向へ撃ち、
    装填時間（cool）は自動射撃と共有する。射撃場でも撃てる。 */
 var subFireHeld=false;
+/* 機銃の基準方向（ワールド方位）。定位置の同軸は主砲の向き、
+   自由配置は付けた向き（砲塔付けは砲塔の回転分を足す） */
+function mgBaseYaw(t,mg){
+  var def=mg.def||{};
+  if(mg.kind==="coax"&&!isFinite(def.x))return t.yaw+t.turretRel;
+  return t.yaw+(attachMountOf(def)==="turret"?t.turretRel:0)+
+    (def.ry||0)+normalizeAttachRot(def.rot)*DEG;
+}
+function mgMeshOf(t,mg){
+  return t.model&&t.model.mgMeshes?t.model.mgMeshes[mg.index]:null;
+}
 /* 機銃の手動発射（副砲ボタン長押し／Fキー）。同軸は照準方向、
-   車体固定機銃は左右±25°・上下-8〜18°の範囲だけ首を振り、
-   範囲外を狙っても弾は首振りの限界方向へ飛ぶ */
+   固定機銃は付けた向きを中心に左右±25°・上下は傾き-8〜+18°の
+   範囲だけ首を振り、範囲外を狙っても弾は首振りの限界方向へ飛ぶ */
 function manualMgFire(t,target){
   if(!t||!t.alive||!t.mgState||!t.mgState.length)return 0;
   var gun=SUB_TURRET_GUNS.mg,fired=0;
   t.mgState.forEach(function(mg){
     if(mg.cool>0)return;
+    var def=mg.def||{},mesh=mgMeshOf(t,mg);
     var origin=new THREE.Vector3(),dir;
+    if(mesh&&mesh.muzzle)mesh.muzzle.getWorldPosition(origin);
+    else if(mg.kind==="coax"){
+      (t.model.coaxMuzzle||t.model.muzzle).getWorldPosition(origin);
+    }else if(t.model.hullMgMuzzle){
+      t.model.hullMgMuzzle.getWorldPosition(origin);
+    }else{origin.copy(tankPos(t));origin.y+=1.2;}
+    var dx=target.x-origin.x,dz=target.z-origin.z;
+    var targetPitch=Math.atan2(target.y-origin.y,
+      Math.max(1,Math.hypot(dx,dz)));
     if(mg.kind==="coax"){
-      var mz=t.model.coaxMuzzle||t.model.muzzle;
-      mz.getWorldPosition(origin);
       dir=target.clone().sub(origin).normalize();
+      /* 自由配置の同軸は照準方向へ向き直る（定位置は主砲と一緒に回る） */
+      if(mesh&&isFinite(def.x)){
+        mesh.group.rotation.y=wrapAngle(Math.atan2(dx,dz)-t.yaw-
+          (mesh.mount==="turret"?t.turretRel:0));
+        mesh.group.rotation.x=-targetPitch;
+      }
     }else{
-      var mz2=t.model.hullMgMuzzle;
-      if(mz2)mz2.getWorldPosition(origin);
-      else{origin.copy(tankPos(t));origin.y+=1.2;}
-      var dx=target.x-origin.x,dz=target.z-origin.z;
-      var rel=wrapAngle(Math.atan2(dx,dz)-t.yaw);
+      var baseYaw=mgBaseYaw(t,mg);
+      var rel=wrapAngle(Math.atan2(dx,dz)-baseYaw);
       var relC=clamp(rel,-MG_HULL_TRAVERSE_DEG*DEG,
         MG_HULL_TRAVERSE_DEG*DEG);
-      var pitch=clamp(Math.atan2(target.y-origin.y,
-        Math.max(1,Math.hypot(dx,dz))),-8*DEG,18*DEG);
-      if(t.model.hullMg){
-        t.model.hullMg.rotation.y=relC;
-        t.model.hullMg.rotation.x=-pitch;
+      var basePitch=(def.tilt||0)*DEG;
+      var pitch=clamp(targetPitch,basePitch-8*DEG,basePitch+18*DEG);
+      if(mesh){
+        mesh.group.rotation.y=(def.ry||0)+
+          normalizeAttachRot(def.rot)*DEG+relC;
+        mesh.group.rotation.x=-pitch;
       }
-      var yaw=t.yaw+relC,cp=Math.cos(pitch);
+      var yaw=baseYaw+relC,cp=Math.cos(pitch);
       dir=new THREE.Vector3(Math.sin(yaw)*cp,Math.sin(pitch),
         Math.cos(yaw)*cp).normalize();
     }
@@ -10842,7 +11206,7 @@ function manualMgFire(t,target){
     spawnShell(t,origin.clone().add(dir.clone().multiplyScalar(0.4)),
       dir,620,false,
       {pen:gun.pen,penAnchors:null,damage:gun.damage,
-       label:mg.kind==="coax"?"同軸機銃":"車体機銃",short:"機銃",
+       label:mg.kind==="coax"?"同軸機銃":"固定機銃",short:"機銃",
        kind:"ap",blastDamage:0,velocity:620});
     spawnFlash(origin.x,origin.y,origin.z,0.7,0xffc060);
     spawnParticles(origin.x,origin.y,origin.z,2,0xffc060,2,0.2,1,0);
@@ -10937,10 +11301,12 @@ function updateSubTurrets(dt){
     if((!t.subState||!t.subState.length)&&
        (!t.mgState||!t.mgState.length))return;
     var p=tankPos(t);
-    /* 機銃の自動射撃：150m以内の敵を狙う。同軸は砲が敵のほうを
-       向いているときだけ、車体固定は首振り範囲内のときだけ撃つ */
+    /* 機銃の自動射撃：150m以内の敵を狙う。同軸は砲（自由配置は付けた向き）が
+       敵のほうを向いているときだけ、固定は付けた向き中心の
+       首振り範囲（左右±25°）内のときだけ撃つ */
     (t.mgState||[]).forEach(function(mg){
       mg.cool-=dt;
+      var def=mg.def||{},mesh=mgMeshOf(t,mg);
       var best=null,bestD=150;
       [player].concat(enemies).forEach(function(o){
         if(!o||!o.alive||o.team===t.team)return;
@@ -10948,18 +11314,26 @@ function updateSubTurrets(dt){
         var d=Math.hypot(op.x-p.x,op.z-p.z);
         if(d<bestD){bestD=d;best=o;}
       });
-      if(!best)return;
+      if(!best){
+        /* 敵がいない間は付けた向きへ戻る */
+        if(mesh&&mg.kind==="fixed"){
+          mesh.group.rotation.y=(def.ry||0)+
+            normalizeAttachRot(def.rot)*DEG;
+          mesh.group.rotation.x=-(def.tilt||0)*DEG;
+        }
+        return;
+      }
       var bp=tankPos(best);
       var bearing=Math.atan2(bp.x-p.x,bp.z-p.z);
-      if(mg.kind==="hull"&&t.model.hullMg){
-        t.model.hullMg.rotation.y=clamp(wrapAngle(bearing-t.yaw),
-          -MG_HULL_TRAVERSE_DEG*DEG,MG_HULL_TRAVERSE_DEG*DEG);
+      var relBearing=wrapAngle(bearing-mgBaseYaw(t,mg));
+      if(mesh&&mg.kind==="fixed"){
+        mesh.group.rotation.y=(def.ry||0)+
+          normalizeAttachRot(def.rot)*DEG+
+          clamp(relBearing,-MG_HULL_TRAVERSE_DEG*DEG,
+            MG_HULL_TRAVERSE_DEG*DEG);
       }
       if(mg.cool>0)return;
-      if(mg.kind==="coax"&&
-         Math.abs(wrapAngle(bearing-(t.yaw+t.turretRel)))>25*DEG)return;
-      if(mg.kind==="hull"&&
-         Math.abs(wrapAngle(bearing-t.yaw))>MG_HULL_TRAVERSE_DEG*DEG)return;
+      if(Math.abs(relBearing)>MG_HULL_TRAVERSE_DEG*DEG)return;
       if(!losClear(new THREE.Vector3(p.x,p.y+1.8,p.z),
           new THREE.Vector3(bp.x,bp.y+1.1,bp.z)))return;
       var gun=SUB_TURRET_GUNS.mg;
@@ -11925,8 +12299,10 @@ function prismPlanGeo(points,h,bev){
   return geo;
 }
 /* 履帯バンド（上面たるみ付き輪郭を押し出し、中央は開いて転輪が見える） */
-function trackBandGeo(veh,topY){
-  var key="track"+veh.key+"_"+veh.L.toFixed(2);
+function trackBandGeo(veh,topY,shape){
+  var ts=sanitizeTrackShape(shape);
+  var key="track"+veh.key+"_"+veh.L.toFixed(2)+"_"+topY.toFixed(2)+
+    "_"+ts.length+"_"+ts.front+"_"+ts.rear;
   if(_geoCache[key])return _geoCache[key];
   var fz=veh.L/2,rz=-veh.L/2;
   var outer=[[fz-0.34,0.03],[rz+0.34,0.03],[rz+0.05,0.3],[rz+0.1,0.64],
@@ -11935,6 +12311,14 @@ function trackBandGeo(veh,topY){
   var inner=[[fz-0.58,0.2],[fz-0.34,0.46],[fz-0.58,topY-0.21],
     [veh.L*0.27,topY-0.18],[0,topY-0.225],[-veh.L*0.27,topY-0.18],
     [rz+0.58,topY-0.21],[rz+0.34,0.46],[rz+0.58,0.2]];
+  /* 履帯の形：長さ倍率と前後の持ち上がり（前端・後端ほど強く効く） */
+  function shapePt(p){
+    var t=clamp(p[0]/Math.max(0.5,fz),-1,1);
+    var lift=(t>0?ts.front:ts.rear)*t*t*(p[1]>0.2?1:0.35);
+    return [p[0]*ts.length,Math.max(0.02,p[1]+lift)];
+  }
+  outer=outer.map(shapePt);
+  inner=inner.map(shapePt);
   var shape=new THREE.Shape();
   outer.forEach(function(p,i){if(i===0)shape.moveTo(p[0],p[1]);else shape.lineTo(p[0],p[1]);});
   shape.closePath();
@@ -12983,7 +13367,7 @@ function buildSkeletonTank(veh,isPlayer,opts){
   var trackW=st.trackW;
   var hullHalf=st.hullW/2;
   var trackX=hullHalf+trackW*0.19;
-  var trackTop=clamp(H*0.68,0.82,1.20);
+  var trackTop=clamp(H*0.68,0.82,1.20)*trackShapeOf(d).height;
   var hullMat=veh.colHull,turMat=veh.colTurret;
   activePlateTex=scheme.vehicle==="stuart"?tankTexStuart:tankTexChiha;
   var grp=new THREE.Group(),body=new THREE.Group();
@@ -13160,7 +13544,7 @@ function buildSkeletonTank(veh,isPlayer,opts){
     }
     dCyl(R,"barrel",gun.barrelR*0.55,gun.barrelR*0.55,0.03,12,0x14161a,
       0,0,0.25+gun.barrelLen,Math.PI/2,0,0);
-    if(d.mg&&d.mg.coax){
+    if(d.mg&&d.mg.coax&&!Array.isArray(d.mgMounts)){
       dSphere(R,"barrel",0.10,turMat,mantW*0.34,-0.05,0.20);
       dCyl(R,"barrel",0.028,0.028,0.9,6,0x2e2c26,mantW*0.34,-0.05,0.62,Math.PI/2,0,0);
       coaxMuzzle=new THREE.Object3D();
@@ -13210,9 +13594,9 @@ function buildSkeletonTank(veh,isPlayer,opts){
     var trackMat=new THREE.MeshStandardMaterial({color:0xffffff,map:tex,
       roughness:0.95,metalness:0.12,flatShading:true,
       side:THREE.DoubleSide,transparent:false,opacity:1,depthWrite:true});
-    var trackMesh=new THREE.Mesh(trackBandGeo(veh,trackTop),trackMat);
+    var trackMesh=new THREE.Mesh(trackBandGeo(veh,trackTop,d.trackShape),trackMat);
     trackMesh.position.set(side*trackX,0,0);
-    trackMesh.scale.x=trackW/0.30;
+    trackMesh.scale.x=trackW*trackShapeOf(d).width/0.30;
     trackMesh.castShadow=true;trackMesh.receiveShadow=true;
     trackMesh.userData.faceId=faceId;
     trackMesh.userData.partId=side<0?"tracks_left":"tracks_right";
@@ -13223,8 +13607,8 @@ function buildSkeletonTank(veh,isPlayer,opts){
     trackMesh.userData.customVisible=true;
     body.add(trackMesh);
     directArmor.push(trackMesh);
-    var wheelCount=clamp(Math.round(L*1.05),4,7);
-    var wheelR=clamp(trackTop*0.34,0.27,0.42);
+    var wheelCount=trackShapeOf(d).wheels||clamp(Math.round(L*1.05),4,7);
+    var wheelR=clamp(trackTop*0.34*trackShapeOf(d).wheelSize,0.20,0.60);
     var wheelMat=new THREE.MeshStandardMaterial({
       color:scheme.vehicle==="stuart"?0x4a5638:0x5d5836,
       roughness:0.88,metalness:0.08,flatShading:true,
@@ -13233,7 +13617,7 @@ function buildSkeletonTank(veh,isPlayer,opts){
       roughness:0.9,metalness:0.1,flatShading:true,
       side:THREE.DoubleSide,transparent:false,opacity:1,depthWrite:true});
     for(var wi=0;wi<wheelCount;wi++){
-      var wz=-L*0.38+(L*0.76)*(wheelCount===1?0.5:wi/(wheelCount-1));
+      var wz=(-L*0.38+(L*0.76)*(wheelCount===1?0.5:wi/(wheelCount-1)))*trackShapeOf(d).length;
       var spinner=new THREE.Group();
       spinner.position.set(side*trackX,wheelR+0.07,wz);
       var disc=new THREE.Mesh(cylGeo(wheelR,wheelR,trackW*0.72,12),wheelMat);
@@ -13254,7 +13638,7 @@ function buildSkeletonTank(veh,isPlayer,opts){
       wheels.push({spinner:spinner,radius:wheelR,side:side});
       directArmor.push(disc);
     }
-    [[L*0.44,trackTop*0.62],[-L*0.44,trackTop*0.58]].forEach(function(pos){
+    [[L*0.44*trackShapeOf(d).length,trackTop*0.62+trackShapeOf(d).front*0.8],[-L*0.44*trackShapeOf(d).length,trackTop*0.58+trackShapeOf(d).rear*0.8]].forEach(function(pos){
       var spinner2=new THREE.Group();
       spinner2.position.set(side*trackX,pos[1],pos[0]);
       var disc2=new THREE.Mesh(cylGeo(wheelR*0.92,wheelR*0.92,trackW*0.66,12),hubMat);
@@ -13316,7 +13700,7 @@ function buildSkeletonTank(veh,isPlayer,opts){
   applyDeco(model,d.deco,d.name,d.detailParts);
   addSubTurretMeshes(model,d);
   addArmorPartMeshes(model,d);
-  addHullMgMesh(model,d,L,deckY,st.hullW);
+  addMgMountMeshes(model,d,L,deckY,st.hullW);
   return model;
 }
 function buildCustomTank(veh,isPlayer,opts){
@@ -13329,7 +13713,7 @@ function buildCustomTank(veh,isPlayer,opts){
   var trackW=DESIGN_TRACKS[d.track].width*clamp(W/2.3,0.82,1.48);
   var bodyW=Math.max(1.15,W-trackW*1.38);
   var trackX=W/2-trackW/2;
-  var trackTop=clamp(H*0.68,0.82,1.20);
+  var trackTop=clamp(H*0.68,0.82,1.20)*trackShapeOf(d).height;
   var hullMat=veh.colHull,turMat=veh.colTurret;
   activePlateTex=scheme.vehicle==="stuart"?tankTexStuart:tankTexChiha;
   var grp=new THREE.Group(),body=new THREE.Group();
@@ -13513,7 +13897,7 @@ function buildCustomTank(veh,isPlayer,opts){
     dCyl(R,"barrel",gun.barrelR*0.55,gun.barrelR*0.55,0.03,12,0x14161a,
       0,0,0.25+gun.barrelLen,Math.PI/2,0,0);
     /* 同軸機銃（付けたときだけ。主砲と一緒に回る） */
-    if(d.mg&&d.mg.coax){
+    if(d.mg&&d.mg.coax&&!Array.isArray(d.mgMounts)){
       dSphere(R,"barrel",0.10,turMat,mantW*0.34,-0.05,0.20);
       dCyl(R,"barrel",0.028,0.028,0.9,6,0x2e2c26,mantW*0.34,-0.05,0.62,Math.PI/2,0,0);
       coaxMuzzle=new THREE.Object3D();
@@ -13695,9 +14079,9 @@ function buildCustomTank(veh,isPlayer,opts){
     var trackMat=new THREE.MeshStandardMaterial({color:0xffffff,map:tex,
       roughness:0.95,metalness:0.12,flatShading:true,
       side:THREE.DoubleSide,transparent:false,opacity:1,depthWrite:true});
-    var trackMesh=new THREE.Mesh(trackBandGeo(veh,trackTop),trackMat);
+    var trackMesh=new THREE.Mesh(trackBandGeo(veh,trackTop,d.trackShape),trackMat);
     trackMesh.position.set(side*trackX,0,0);
-    trackMesh.scale.x=trackW/0.30;
+    trackMesh.scale.x=trackW*trackShapeOf(d).width/0.30;
     trackMesh.castShadow=true;trackMesh.receiveShadow=true;
     trackMesh.userData.faceId=faceId;
     trackMesh.userData.partId=side<0?"tracks_left":"tracks_right";
@@ -13708,8 +14092,8 @@ function buildCustomTank(veh,isPlayer,opts){
     trackMesh.userData.customVisible=true;
     body.add(trackMesh);
     directArmor.push(trackMesh);
-    var wheelCount=clamp(Math.round(L*1.05),4,7);
-    var wheelR=clamp(trackTop*0.34,0.27,0.42);
+    var wheelCount=trackShapeOf(d).wheels||clamp(Math.round(L*1.05),4,7);
+    var wheelR=clamp(trackTop*0.34*trackShapeOf(d).wheelSize,0.20,0.60);
     var wheelMat=new THREE.MeshStandardMaterial({
       color:scheme.vehicle==="stuart"?0x4a5638:0x5d5836,
       roughness:0.88,metalness:0.08,flatShading:true,
@@ -13718,7 +14102,7 @@ function buildCustomTank(veh,isPlayer,opts){
       roughness:0.9,metalness:0.1,flatShading:true,
       side:THREE.DoubleSide,transparent:false,opacity:1,depthWrite:true});
     for(var wi=0;wi<wheelCount;wi++){
-      var wz=-L*0.38+(L*0.76)*(wheelCount===1?0.5:wi/(wheelCount-1));
+      var wz=(-L*0.38+(L*0.76)*(wheelCount===1?0.5:wi/(wheelCount-1)))*trackShapeOf(d).length;
       var spinner=new THREE.Group();
       spinner.position.set(side*trackX,wheelR+0.07,wz);
       var disc=new THREE.Mesh(cylGeo(wheelR,wheelR,trackW*0.72,12),wheelMat);
@@ -13740,7 +14124,7 @@ function buildCustomTank(veh,isPlayer,opts){
       directArmor.push(disc);
     }
     /* 起動輪・誘導輪 */
-    [[L*0.44,trackTop*0.62],[-L*0.44,trackTop*0.58]].forEach(function(pos){
+    [[L*0.44*trackShapeOf(d).length,trackTop*0.62+trackShapeOf(d).front*0.8],[-L*0.44*trackShapeOf(d).length,trackTop*0.58+trackShapeOf(d).rear*0.8]].forEach(function(pos){
       var spinner2=new THREE.Group();
       spinner2.position.set(side*trackX,pos[1],pos[0]);
       var disc2=new THREE.Mesh(cylGeo(wheelR*0.92,wheelR*0.92,trackW*0.66,12),hubMat);
@@ -13802,7 +14186,7 @@ function buildCustomTank(veh,isPlayer,opts){
   applyDeco(model,d.deco,d.name,d.detailParts);
   addSubTurretMeshes(model,d);
   addArmorPartMeshes(model,d);
-  addHullMgMesh(model,d,L,H,bodyW);
+  addMgMountMeshes(model,d,L,H,bodyW);
   return model;
 }
 
@@ -14734,12 +15118,12 @@ function makeTank(vehKey,isPlayer,x,z,yaw,enemyCfg,enhanced,team){
   t.subState=sanitizeSubTurrets(vehKey==="custom"
     ?(t.design&&t.design.subTurrets):(t.config&&t.config.subTurrets))
     .map(function(def){return {def:def,cool:rand(0.2,0.8)};});
-  /* 機銃（同軸＋車体固定）の状態。設計モードの自作戦車だけ */
+  /* 機銃（同軸・固定、複数可）の状態。設計モードの自作戦車だけ */
   t.mgState=[];
   if(vehKey==="custom"&&t.design){
-    var mgCfg=sanitizeMg(t.design.mg);
-    if(mgCfg.coax)t.mgState.push({kind:"coax",cool:rand(0.2,0.6)});
-    if(mgCfg.hull!=="none")t.mgState.push({kind:"hull",cool:rand(0.2,0.6)});
+    t.mgState=sanitizeMgMounts(t.design.mgMounts,t.design.mg)
+      .map(function(def,i){
+        return {kind:def.kind,def:def,index:i,cool:rand(0.2,0.6)};});
   }
   /* 弾薬：自車・味方は出撃前に選んだ配分、敵はバランス配分（同じ上限ルール） */
   initTankAmmo(t);
@@ -16722,7 +17106,8 @@ function driveTank(t,throttle,turnInput,dt){
   var susp=suspensionOfTank(t);
   var zoneBase=zoneFactorFor(activeStage,pp0.x,pp0.z);
   t.zoneFactor=(1-(1-zoneBase)*Math.min(1,susp.roughCoef+0.25))*
-    roughFactorFor(activeStage,susp.id);
+    roughFactorFor(activeStage,susp.id,
+      t.design?t.design.trackShape:null);
   if(t.isPlayer){
     if(t.zoneFactor<1&&!t.inWater){
       t.inWater=true;
@@ -18871,7 +19256,7 @@ function makeDragScroll(el){
   var drag=null;
   el.addEventListener("pointerdown",function(ev){
     if(ev.pointerType!=="mouse"||ev.button!==0)return;
-    if(ev.target.closest("[data-design-step],[data-engine-step],[data-design-set],[data-attach-palette],[data-skel-step],[data-skel-move],#skelCanvas,input,summary,details"))return;
+    if(ev.target.closest("[data-design-step],[data-engine-step],[data-design-set],[data-attach-palette],[data-skel-step],[data-skel-move],#skelCanvas,#partSkelCanvas,input,summary,details"))return;
     drag={id:ev.pointerId,y:ev.clientY,top:el.scrollTop,moved:0};
   });
   el.addEventListener("pointermove",function(ev){
@@ -19288,7 +19673,8 @@ var FINAL_SLOTS_HIST=[["hull","車体"],["turret","砲塔・砲"],["engine","エ
   ["marking","塗装"],["deco","装飾"],["detail","細部パーツ"],["sub","副砲塔"]];
 var FINAL_SLOTS_CUSTOM=[["armor","追加装甲"],["engine","エンジン"],
   ["equipment","装備"],["smoke","煙幕"],["armorPart","装甲パーツ"],
-  ["marking","塗装"],["deco","装飾"],["detail","細部パーツ"],["sub","副砲塔"]];
+  ["marking","塗装"],["deco","装飾"],["detail","細部パーツ"],["sub","副砲塔"],
+  ["mg","機銃"]];
 function histDraft(){
   var vehKey=designState.histVeh;
   if(!designState.histDrafts[vehKey])
@@ -19560,11 +19946,14 @@ function attachPaletteHtml(){
   });
   html+="<button class='attachChip sub' data-attach-palette='sub:mg'>副砲塔（機銃）</button>"+
     "<button class='attachChip sub' data-attach-palette='sub:cannon20'>副砲塔（機関砲20mm）</button>";
-  if(designState.kind!=="hist")
+  if(designState.kind!=="hist"){
     Object.keys(ARMOR_PART_SHAPES).forEach(function(k){
       html+="<button class='attachChip sub' data-attach-palette='armor:"+k+
         "'>装甲パーツ（"+ARMOR_PART_SHAPES[k].name+"）</button>";
     });
+    html+="<button class='attachChip sub' data-attach-palette='mg:coax'>機銃（同軸）</button>"+
+      "<button class='attachChip sub' data-attach-palette='mg:fixed'>機銃（固定）</button>";
+  }
   html+="</div>";
   var sel=designState.attachSel;
   if(sel){
@@ -19582,9 +19971,19 @@ function attachPaletteHtml(){
       "<button class='rot' data-attach-rot='15' aria-label='向きを右へ15度回す'>▶</button>"+
       "<button class='rot' data-attach-size='-0.1' aria-label='小さくする'>−</button>"+
       "<span class='sizeVal'>大きさ ×"+selSize.toFixed(2)+"</span>"+
-      "<button class='rot' data-attach-size='0.1' aria-label='大きくする'>＋</button>"+
-      "<button data-attach-delete='1'>外す</button></div>";
+      "<button class='rot' data-attach-size='0.1' aria-label='大きくする'>＋</button>";
+    if(sel.kind==="mg"){
+      var selTilt=selItem?(selItem.tilt||0):0;
+      html+="<button class='rot' data-attach-tilt='-5' aria-label='傾きを下げる'>傾き−</button>"+
+        "<span class='rotVal'>傾き "+selTilt+"°</span>"+
+        "<button class='rot' data-attach-tilt='5' aria-label='傾きを上げる'>傾き＋</button>";
+    }
+    if(sel.kind==="detail"||sel.kind==="armor"){
+      html+="<button class='rot' data-part-skel-open='1'>骨格で形を変える</button>";
+    }
+    html+="<button data-attach-delete='1'>外す</button></div>";
   }
+  html+=partSkelEditorHtml();
   /* 砲塔付けが一緒に回るか、その場で確認できる */
   var turDeg=Math.round((designState.previewTurretYaw||0)*180/Math.PI);
   html+="<div class='attachSelBar'><span>砲塔を回して確認："+turDeg+"°</span>"+
@@ -19593,11 +19992,359 @@ function attachPaletteHtml(){
     "<button class='rot' data-attach-turret-rot='30' aria-label='砲塔を右へ30度回す'>砲塔 ▶</button></div>";
   return html;
 }
+/* ---- 装飾・装甲パーツの骨格編集 ----
+   パーツを選んで「骨格で形を変える」で入る。リングの追加・削除・前後移動と、
+   点のドラッグで立体の形を変えられる。形は保存・JSONに残り、
+   3Dプレビューと戦闘の両方に反映される。装甲パーツは面積が変わると
+   重量と判定面の向きも追随する */
+function partSkelItem(){
+  var ps=designState.partSkel;
+  if(!ps)return null;
+  var sel=designState.attachSel;
+  if(!sel||sel.kind!==ps.kind||sel.index!==ps.index){
+    designState.partSkel=null;return null;
+  }
+  var item=attachArrOf(ps.kind)[ps.index];
+  if(!item||!item.skel){designState.partSkel=null;return null;}
+  return item;
+}
+function partSkelEditorHtml(){
+  var item=partSkelItem();
+  if(!item)return "";
+  var ps=designState.partSkel,skel=item.skel;
+  ps.ring=clamp(ps.ring||0,0,skel.rings.length-1);
+  ps.pt=clamp(ps.pt==null?2:ps.pt,0,5);
+  var label=attachLabelOf(ps.kind)+(ps.index+1);
+  var pt=skel.rings[ps.ring][ps.pt];
+  var info="リング"+skel.rings.length+"本・選択中 リング"+(ps.ring+1)+
+    "・点"+(ps.pt+1)+"（"+SKEL_PT_NAMES[ps.pt]+"）"+
+    " x"+pt[0].toFixed(2)+" y"+pt[1].toFixed(2)+" z"+pt[2].toFixed(2)+"m";
+  if(ps.kind==="armor")
+    info+="・面積"+armorPartArea(item).toFixed(2)+"m²・重さ"+
+      armorPartWeight(item).toFixed(2)+"t";
+  function chip(attr,val,text,on){
+    return "<button class='decoChip"+(on?" sel":"")+"' data-part-skel-"+
+      attr+"='"+val+"'>"+text+"</button>";
+  }
+  var html="<div class='decoHead'>"+label+"の骨格（形）</div>"+
+    "<div class='designSectionDesc'>下の図で<b>点をドラッグ</b>すると形が変わる。"+
+    "リングを選んで追加・削除・前後移動もできる。"+
+    (ps.kind==="armor"
+      ?"面積が変わると重さと判定面の向きも変わる。"
+      :"見た目だけが変わる（判定には影響しない）。")+"</div>"+
+    "<canvas id='partSkelCanvas' aria-label='パーツ骨格図'></canvas>"+
+    "<div class='designSectionDesc'>"+info+"</div>"+
+    "<div class='decoChips'>"+
+    chip("view","side","横から",ps.view==="side")+
+    chip("view","top","上から",ps.view==="top")+
+    chip("view","front","前から",ps.view==="front")+"</div>"+
+    "<div class='decoChips'><span class='decoChip'>リング</span>"+
+    skel.rings.map(function(ring,ri){
+      return chip("ring",ri,String(ri+1),ri===ps.ring);
+    }).join("")+
+    chip("addring","1","＋リング追加",false)+
+    chip("delring","1","リング削除",false)+
+    chip("ringz","0.05","前へ",false)+
+    chip("ringz","-0.05","後ろへ",false)+"</div>"+
+    "<div class='decoChips'><span class='decoChip'>点</span>"+
+    SKEL_PT_NAMES.map(function(nm,pi){
+      return chip("pt",pi,(pi+1)+nm,pi===ps.pt);
+    }).join("")+"</div>"+
+    "<div class='decoChips'>"+
+    chip("reset","1","形を元に戻す",false)+
+    chip("close","1","骨格編集を終わる",false)+"</div>";
+  return html;
+}
+function openPartSkel(){
+  var sel=designState.attachSel;
+  if(!sel||(sel.kind!=="detail"&&sel.kind!=="armor"))return;
+  var arr=attachArrOf(sel.kind),item=arr[sel.index];
+  if(!item)return;
+  if(!item.skel){
+    pushAttachUndo();
+    item.skel=sel.kind==="armor"
+      ?defaultArmorSkel(item):defaultDetailSkel(item.type);
+    writeAttachData(sel.kind,arr);
+  }
+  designState.partSkel={kind:sel.kind,index:sel.index,
+    view:"side",ring:0,pt:2,tf:null,drag:null};
+  designState.finalSlot=attachSlotOf(sel.kind);
+  refreshAttachPanel(attachLabelOf(sel.kind)+(sel.index+1)+
+    "の骨格編集。図の点をドラッグして形を変えてね。");
+}
+function partSkelAction(action,value){
+  var ps=designState.partSkel,item=partSkelItem();
+  if(action==="close"){
+    designState.partSkel=null;
+    refreshAttachPanel("骨格編集を終わった。形は保存されている。");
+    return;
+  }
+  if(!ps||!item)return;
+  var arr=attachArrOf(ps.kind);
+  var skel=arr[ps.index].skel;
+  if(action==="view"){
+    ps.view=value;
+    var scV=$("designPanel").scrollTop;
+    renderDesignContent();$("designPanel").scrollTop=scV;
+    return;
+  }
+  if(action==="ring"||action==="pt"){
+    if(action==="ring")ps.ring=clamp(+value,0,skel.rings.length-1);
+    else ps.pt=clamp(+value,0,5);
+    var scR=$("designPanel").scrollTop;
+    renderDesignContent();$("designPanel").scrollTop=scR;
+    return;
+  }
+  if(action==="addring"&&skel.rings.length>=6){
+    designState.msg="リングは最大6本まで。";
+    renderDesignContent();return;
+  }
+  if(action==="delring"&&skel.rings.length<=2){
+    designState.msg="リングは最低2本必要。";
+    renderDesignContent();return;
+  }
+  pushAttachUndo();
+  var msg="";
+  if(action==="addring"){
+    var from=ps.ring,to=Math.min(ps.ring+1,skel.rings.length-1);
+    if(from===to)from=to-1;
+    var mid=skel.rings[from].map(function(p,j){
+      var q=skel.rings[to][j];
+      return [Math.round((p[0]+q[0])/2*1000)/1000,
+              Math.round((p[1]+q[1])/2*1000)/1000,
+              Math.round((p[2]+q[2])/2*1000)/1000];
+    });
+    skel.rings.splice(to,0,mid);
+    ps.ring=to;
+    msg="リングを追加した（"+skel.rings.length+"本）。点をドラッグして形を変えられる。";
+  }else if(action==="delring"){
+    skel.rings.splice(ps.ring,1);
+    ps.ring=clamp(ps.ring,0,skel.rings.length-1);
+    msg="リングを削除した（"+skel.rings.length+"本）。";
+  }else if(action==="ringz"){
+    var dz=+value||0;
+    skel.rings[ps.ring].forEach(function(p){
+      p[2]=Math.round(clamp(p[2]+dz,-1.6,1.6)*1000)/1000;});
+    msg="リング"+(ps.ring+1)+"を"+(dz>0?"前":"後ろ")+"へ動かした。";
+  }else if(action==="reset"){
+    delete arr[ps.index].skel;
+    designState.partSkel=null;
+    writeAttachData(ps.kind,arr);
+    refreshAttachPanel("形を元に戻した。間違えたら上の「一つ戻る」。");
+    return;
+  }else return;
+  writeAttachData(ps.kind,arr);
+  refreshAttachPanel(msg);
+}
+function drawPartSkelCanvas(){
+  var canvas=document.getElementById("partSkelCanvas");
+  var item=partSkelItem();
+  if(!canvas||!item)return;
+  var ps=designState.partSkel,skel=item.skel;
+  var rect=canvas.getBoundingClientRect();
+  var w=Math.max(200,rect.width),h=canvas.clientHeight||228;
+  var dpr=window.devicePixelRatio||1;
+  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
+    canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+  }
+  var g=canvas.getContext("2d");
+  g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,w,h);
+  var pts=[];
+  skel.rings.forEach(function(ring){ring.forEach(function(p){
+    pts.push(skelProject(p,ps.view,0));});});
+  var mn=[1e9,1e9],mx=[-1e9,-1e9];
+  pts.forEach(function(p){
+    mn[0]=Math.min(mn[0],p[0]);mx[0]=Math.max(mx[0],p[0]);
+    mn[1]=Math.min(mn[1],p[1]);mx[1]=Math.max(mx[1],p[1]);
+  });
+  var pad=0.28;
+  mn=[mn[0]-pad,mn[1]-pad];mx=[mx[0]+pad,mx[1]+pad];
+  var scale=Math.min(w/Math.max(0.4,mx[0]-mn[0]),
+    h/Math.max(0.4,mx[1]-mn[1]));
+  var ou=w/2-(mn[0]+mx[0])/2*scale;
+  var ov=h/2+(mn[1]+mx[1])/2*scale;
+  ps.tf={scale:scale,ou:ou,ov:ov,view:ps.view};
+  function PX(u){return ou+u*scale;}
+  function PY(v){return ov-v*scale;}
+  g.strokeStyle="rgba(214,226,180,.13)";g.lineWidth=1;
+  var gu0=Math.floor((0-ou)/scale*10)/10,gu1=(w-ou)/scale;
+  for(var gu=gu0;gu<=gu1;gu+=0.1){
+    g.beginPath();g.moveTo(PX(gu),0);g.lineTo(PX(gu),h);g.stroke();
+  }
+  var gv0=Math.floor((ov-h)/scale*10)/10,gv1=ov/scale;
+  for(var gv=gv0;gv<=gv1;gv+=0.1){
+    g.beginPath();g.moveTo(0,PY(gv));g.lineTo(w,PY(gv));g.stroke();
+  }
+  g.fillStyle="rgba(238,242,224,.85)";
+  g.font="bold 13px sans-serif";
+  if(ps.view==="top"){
+    g.textAlign="right";g.fillText("前",w-6,16);
+    g.textAlign="left";g.fillText("後",6,16);
+    g.fillText("左",6,h/2);
+    g.textAlign="right";g.fillText("右",w-6,h-6);
+    g.textAlign="left";g.fillText("上面図（上から）",6,32);
+  }else if(ps.view==="front"){
+    g.textAlign="left";g.fillText("右",6,16);
+    g.textAlign="right";g.fillText("左",w-6,16);
+    g.textAlign="left";g.fillText("上",6,32);
+    g.fillText("正面図（前から）",6,h-8);
+  }else{
+    g.textAlign="right";g.fillText("前",w-6,16);
+    g.textAlign="left";g.fillText("後",6,16);
+    g.fillText("上",6,32);
+    g.fillText("側面図（横から）",6,h-8);
+  }
+  /* 板の輪郭 */
+  g.strokeStyle="rgba(238,242,224,.4)";g.lineWidth=1.2;
+  function outline(quad){
+    g.beginPath();
+    quad.forEach(function(p,i){
+      var uv=skelProject(p,ps.view,0);
+      if(i===0)g.moveTo(PX(uv[0]),PY(uv[1]));
+      else g.lineTo(PX(uv[0]),PY(uv[1]));
+    });
+    g.closePath();g.stroke();
+  }
+  for(var i=0;i<skel.rings.length-1;i++){
+    var r0=skel.rings[i],r1=skel.rings[i+1];
+    SKEL_EDGES.forEach(function(edge){
+      outline([r0[edge.a],r0[edge.b],r1[edge.b],r1[edge.a]]);
+    });
+  }
+  [skel.rings[0],skel.rings[skel.rings.length-1]].forEach(function(ring){
+    outline([ring[1],ring[2],ring[3],ring[4]]);
+    outline([ring[0],ring[1],ring[4],ring[5]]);
+  });
+  /* リング */
+  skel.rings.forEach(function(ring,ri){
+    g.strokeStyle=ri===ps.ring?"#ff8c42":"rgba(255,217,77,.9)";
+    g.lineWidth=ri===ps.ring?3.5:2;
+    g.beginPath();
+    ring.forEach(function(p,i2){
+      var uv=skelProject(p,ps.view,0);
+      if(i2===0)g.moveTo(PX(uv[0]),PY(uv[1]));
+      else g.lineTo(PX(uv[0]),PY(uv[1]));
+    });
+    g.closePath();g.stroke();
+  });
+  /* 点（選択リングは大きく、選択点は赤） */
+  skel.rings.forEach(function(ring,ri){
+    ring.forEach(function(p,pi){
+      var uv=skelProject(p,ps.view,0);
+      var selPt=ri===ps.ring&&pi===ps.pt;
+      g.beginPath();
+      g.arc(PX(uv[0]),PY(uv[1]),selPt?13:(ri===ps.ring?10:7),0,Math.PI*2);
+      g.fillStyle=selPt?"#ff5040":(ri===ps.ring?"#ffb340":"#e8eef2");
+      g.fill();
+      g.strokeStyle="rgba(20,26,16,.9)";g.lineWidth=2;g.stroke();
+      if(ri===ps.ring){
+        g.fillStyle="#1c2416";
+        g.font="bold 11px sans-serif";
+        g.textAlign="center";g.textBaseline="middle";
+        g.fillText(String(pi+1),PX(uv[0]),PY(uv[1])+0.5);
+        g.textBaseline="alphabetic";
+      }
+    });
+  });
+}
+/* 骨格図の点ドラッグ */
+var partSkelDrag=null,partSkelRebuildQueued=false;
+function partSkelCanvasPos(ev){
+  var canvas=document.getElementById("partSkelCanvas");
+  if(!canvas)return null;
+  var rect=canvas.getBoundingClientRect();
+  return {x:ev.clientX-rect.left,y:ev.clientY-rect.top};
+}
+function partSkelDown(ev){
+  var item=partSkelItem();
+  if(!item)return false;
+  var ps=designState.partSkel;
+  if(!ps.tf)drawPartSkelCanvas();
+  if(!ps.tf)return false;
+  var pos=partSkelCanvasPos(ev);
+  if(!pos)return false;
+  var best=null,bestD=34;
+  item.skel.rings.forEach(function(ring,ri){
+    ring.forEach(function(p,pi){
+      var uv=skelProject(p,ps.view,0);
+      var px=ps.tf.ou+uv[0]*ps.tf.scale;
+      var py=ps.tf.ov-uv[1]*ps.tf.scale;
+      var d=Math.hypot(px-pos.x,py-pos.y);
+      /* 選択中リングの点を少し優先する */
+      var dd=d-(ri===ps.ring?6:0);
+      if(dd<bestD){bestD=dd;best={ring:ri,pt:pi};}
+    });
+  });
+  if(!best)return false;
+  ps.ring=best.ring;ps.pt=best.pt;
+  partSkelDrag={id:ev.pointerId,undoPushed:false,moved:0,
+    startX:ev.clientX,startY:ev.clientY};
+  try{document.getElementById("partSkelCanvas")
+    .setPointerCapture(ev.pointerId);}catch(e){}
+  drawPartSkelCanvas();
+  return true;
+}
+function partSkelMove(ev){
+  if(!partSkelDrag||ev.pointerId!==partSkelDrag.id)return false;
+  var item=partSkelItem();
+  if(!item)return false;
+  var ps=designState.partSkel;
+  if(!ps.tf)return false;
+  var pos=partSkelCanvasPos(ev);
+  if(!pos)return false;
+  partSkelDrag.moved=Math.max(partSkelDrag.moved,
+    Math.hypot(ev.clientX-partSkelDrag.startX,
+      ev.clientY-partSkelDrag.startY));
+  if(partSkelDrag.moved<3)return true;
+  if(!partSkelDrag.undoPushed){
+    pushAttachUndo();
+    partSkelDrag.undoPushed=true;
+  }
+  var u=(pos.x-ps.tf.ou)/ps.tf.scale;
+  var v=(ps.tf.ov-pos.y)/ps.tf.scale;
+  var arr=attachArrOf(ps.kind);
+  var p=arr[ps.index].skel.rings[ps.ring][ps.pt];
+  function r2(val){return Math.round(val*100)/100;}
+  if(ps.view==="top"){p[2]=r2(clamp(u,-1.6,1.6));p[0]=r2(clamp(-v,-1.6,1.6));}
+  else if(ps.view==="front"){p[0]=r2(clamp(-u,-1.6,1.6));p[1]=r2(clamp(v,-0.2,2.2));}
+  else{p[2]=r2(clamp(u,-1.6,1.6));p[1]=r2(clamp(v,-0.2,2.2));}
+  writeAttachData(ps.kind,arr);
+  drawPartSkelCanvas();
+  if(!partSkelRebuildQueued){
+    partSkelRebuildQueued=true;
+    requestAnimationFrame(function(){
+      partSkelRebuildQueued=false;
+      rebuildDesignPreview();
+    });
+  }
+  return true;
+}
+function partSkelUp(ev){
+  if(!partSkelDrag||ev.pointerId!==partSkelDrag.id)return false;
+  var drag=partSkelDrag;partSkelDrag=null;
+  var item=partSkelItem();
+  if(!item)return true;
+  var ps=designState.partSkel;
+  if(drag.moved>=3){
+    var extra=ps.kind==="armor"
+      ?"面積"+armorPartArea(item).toFixed(2)+"m²・重さ"+
+        armorPartWeight(item).toFixed(2)+"t。"
+      :"";
+    refreshAttachPanel(attachLabelOf(ps.kind)+(ps.index+1)+
+      "の形を変えた。"+extra+"保存・戦闘にも反映される。");
+  }else{
+    var scP=$("designPanel").scrollTop;
+    renderDesignContent();$("designPanel").scrollTop=scP;
+  }
+  return true;
+}
 function detailPanelHtml(){
   var parts=currentDetailParts();
   var html=attachPaletteHtml();
   html+="<div class='designSectionDesc'>装甲・判定には影響しない飾りパーツ。"+
-    "重さは1個0.01t（合計最大0.1t）。いま"+parts.length+"個／最大12個・"+
+    "リベットは1個でも列（7個）でも付けられ、◀▶で列の向きを回せる。"+
+    "重さは1個0.01t（リベットはほぼ無視・合計最大0.1t）。いま"+parts.length+"個／最大12個・"+
     detailPartsWeight(parts).toFixed(2)+"t。"+
     "配置セットの保存・再利用は有料版。</div>";
   html+="<div class='decoHead'>パーツを追加する</div><div class='decoChips'>"+
@@ -19686,6 +20433,33 @@ function armorPartPanelHtml(d){
       return "<button class='decoChip' data-armor-add='"+k+"'>＋"+
         ARMOR_PART_SHAPES[k].name+"</button>";
     }).join("")+"</div>";
+  return html;
+}
+/* 機銃パネル：同軸・固定とも装飾と同じドラッグで好きな場所に付けられる。
+   複数付けられ、重量は1基ごとに加算。固定は付けた向き中心に左右±25°旋回 */
+function mgPanelHtml(d){
+  var mounts=currentMgMounts();
+  var html=attachPaletteHtml();
+  html+="<div class='designSectionDesc'>同軸機銃と固定機銃を、装飾と同じように"+
+    "ドラッグで好きな場所に付けられる（タップだけなら同軸は防盾、固定は車体正面）。"+
+    "砲塔に付けると砲塔と一緒に回る。向きは◀▶、傾きは選択中のバーの傾き−／＋で変える。"+
+    "固定機銃は付けた向きを中心に左右±"+MG_HULL_TRAVERSE_DEG+"°だけ首を振る。"+
+    "戦闘では機銃ボタン長押し（Fキー）と自動射撃で撃てる。"+
+    "重さは同軸"+MG_WEIGHT.toFixed(2)+"t・固定"+(MG_WEIGHT+0.02).toFixed(2)+
+    "t／基。いま"+mounts.length+"基／最大"+MG_MOUNT_MAX+"基・合計"+
+    mgWeight(d).toFixed(2)+"t。</div>";
+  mounts.forEach(function(m,i){
+    var place=isFinite(m.x)
+      ?(attachMountOf(m)==="turret"?"砲塔付け":"車体付け")
+      :(m.kind==="coax"?"防盾（定位置）":"車体正面（定位置）");
+    html+="<div class='decoHead'>機銃"+(i+1)+"（"+
+      (m.kind==="coax"?"同軸":"固定")+"・"+place+"・"+
+      mgMountWeight(m).toFixed(2)+"t・向き"+
+      normalizeAttachRot(m.rot)+"°・傾き"+(m.tilt||0)+"°）</div>"+
+      "<div class='decoChips'>"+
+      "<button class='decoChip' data-mg-select='"+i+"'>選んで向き・傾きを変える</button>"+
+      "<button class='decoChip' data-mg-remove='"+i+"'>外す</button></div>";
+  });
   return html;
 }
 function subTurretPanelHtml(d){
@@ -20029,7 +20803,7 @@ function renderCustomFinal(d,st){
     designState.finalSlot="armor";
   var slot=designState.finalSlot;
   var slotPlain={armor:"追加装甲で硬くする",engine:"エンジンで速さを変える",
-    marking:"塗装で見た目を変える",equipment:"装備を付ける／外す",deco:"装飾で自分らしくする",sub:"副砲塔を付ける",smoke:"煙幕ランチャーを選ぶ",detail:"細部パーツを付ける（装甲に影響なし）",armorPart:"立体の装甲パーツを貼る（判定に効く）"};
+    marking:"塗装で見た目を変える",equipment:"装備を付ける／外す",deco:"装飾で自分らしくする",sub:"副砲塔を付ける",smoke:"煙幕ランチャーを選ぶ",detail:"細部パーツを付ける（装甲に影響なし）",armorPart:"立体の装甲パーツを貼る（判定に効く）",mg:"機銃を好きな場所に付ける"};
   var html="<div class='designSectionDesc'>自作戦車の最終調整。"+
     "追加装甲・エンジン・装備・煙幕を先に決めて、"+
     "塗装・装飾・細部パーツ・副砲塔は最後の設定だよ。"+
@@ -20039,7 +20813,7 @@ function renderCustomFinal(d,st){
     suspensionOf(d).desc+"。いま：最高"+st.speedKmh.toFixed(1)+
     "km/h・加速"+st.accel.toFixed(2)+"m/s²・旋回"+
     st.turnRateDeg.toFixed(0)+"°/秒・砂漠の速度×"+
-    roughFactorFor("desert",d.suspension).toFixed(2)+
+    roughFactorFor("desert",d.suspension,d.trackShape).toFixed(2)+
     "・移動中の照準ブレ×"+suspensionOf(d).swayCoef.toFixed(2),
     segButtons("suspension",Object.keys(DESIGN_SUSPENSIONS).map(function(k){
       return {value:k,label:DESIGN_SUSPENSIONS[k].label};
@@ -20051,6 +20825,7 @@ function renderCustomFinal(d,st){
   if(slot==="deco")html+=decoPanelHtml(d.deco);
   else if(slot==="detail")html+=detailPanelHtml();
   else if(slot==="sub")html+=subTurretPanelHtml(d);
+  else if(slot==="mg")html+=mgPanelHtml(d);
   else if(slot==="armorPart")html+=armorPartPanelHtml(d);
   else if(slot==="smoke")html+=smokePanelHtml(d.smoke);
   else html+=finalCardsHtml(customFinalCandidates(slot),slot,null);
@@ -20432,6 +21207,8 @@ function designPathValue(d,path){
     return d.armor[parts[1]][parts[2]];
   }
   if(path.indexOf("chamfer.")===0)return d.chamfer[path.split(".")[1]];
+  if(path.indexOf("trackShape.")===0)
+    return trackShapeOf(d)[path.split(".")[1]];
   return d[path];
 }
 function designPathLimits(path){
@@ -20451,6 +21228,15 @@ function designPathLimits(path){
   if(path==="turretPos")return [-0.9,0.9];
   if(path==="turretPosX")return [-0.8,0.8];
   if(path==="cornerRound")return [0,1];
+  if(path.indexOf("trackShape.")===0){
+    var tk=path.split(".")[1];
+    if(tk==="width")return [0.6,1.7];
+    if(tk==="height")return [0.7,1.35];
+    if(tk==="length")return [0.85,1.15];
+    if(tk==="front"||tk==="rear")return [-0.2,0.45];
+    if(tk==="wheels")return [0,9];
+    if(tk==="wheelSize")return [0.7,1.4];
+  }
   return [0,9999];
 }
 function designPathStep(path){
@@ -20460,6 +21246,12 @@ function designPathStep(path){
   if(path==="turretPosX")return 0.05;
   if(path==="cornerRound")return 0.1;
   if(path==="engineHp")return 50;
+  if(path.indexOf("trackShape.")===0){
+    var tk2=path.split(".")[1];
+    if(tk2==="wheels")return 1;
+    if(tk2==="width"||tk2==="wheelSize")return 0.1;
+    return 0.05;
+  }
   return 5;
 }
 function designPathFormat(path,value){
@@ -20476,6 +21268,14 @@ function designPathFormat(path,value){
   if(path==="cornerRound")
     return value<0.05?"角ばった":"丸み"+Math.round(value*100)+"%";
   if(path==="engineHp")return Math.round(value)+"馬力";
+  if(path.indexOf("trackShape.")===0){
+    var tk3=path.split(".")[1];
+    if(tk3==="wheels")return value>0?Math.round(value)+"個":"自動";
+    if(tk3==="front"||tk3==="rear")
+      return Math.abs(value)<0.03?"標準":
+        (value>0?"上がる":"下がる")+Math.abs(value).toFixed(2)+"m";
+    return "×"+(+value).toFixed(2);
+  }
   if(path.slice(-6)===".slope")return Math.round(value)+"°";
   return Math.round(value)+"mm";
 }
@@ -22319,19 +23119,10 @@ function renderDesignContent(){
       segButtons("mantletType",Object.keys(DESIGN_MANTLETS).map(function(k){
         return {value:k,label:DESIGN_MANTLETS[k].label};
       }),d.mantletType,false),false);
-    html+=paramRow("mgCoax","同軸機銃",
-      "主砲と一緒に回る機銃。戦闘中は「機銃／副砲」ボタン長押し（Fキー）でも、近距離の敵へ自動でも撃つ。+"+
-      MG_WEIGHT.toFixed(2)+"t",
-      segButtons("mgCoax",[
-        {value:"off",label:"付けない"},{value:"on",label:"付ける"}],
-        d.mg&&d.mg.coax?"on":"off",false),false);
-    html+=paramRow("mgHull","車体機銃（固定）",
-      "車体正面に固定し、左右±"+MG_HULL_TRAVERSE_DEG+"°・上下だけ首を振る機銃。"+
-      "砲塔を寄せた反対側に置くと操縦席まわりらしくなる。+"+
-      (MG_WEIGHT+0.02).toFixed(2)+"t",
-      segButtons("mgHull",MG_HULL_POS.map(function(p){
-        return {value:p[0],label:p[1]};}),
-        d.mg?d.mg.hull:"none",false),false);
+    html+="<div class='designSectionDesc'>機銃（同軸・固定）は④装飾の「機銃」で、"+
+      "装飾と同じようにドラッグで好きな場所に付けられる（複数可・いま"+
+      sanitizeMgMounts(d.mgMounts,d.mg).length+"基）。"+
+      "戦闘中は「機銃／副砲」ボタン長押し（Fキー）でも、近距離の敵へ自動でも撃つ。</div>";
     html+=paramRow("engineHp","エンジン出力（50〜2000馬力）",
       "盛るほど速いが、エンジンが重くなって総重量も増える。最高速度は120km/hまで",
       "<div class='stepperGrid single'>"+
@@ -22364,6 +23155,22 @@ function renderDesignContent(){
       segButtons("track",[
         {value:"narrow",label:"狭い（軽い）"},{value:"standard",label:"標準"},
         {value:"wide",label:"広い（旋回速い）"}],d.track,false),false);
+    html+=paramRow("trackShape","履帯の形（足回り）",
+      "幅広・長めは接地圧が下がって悪路・砂漠で減速しにくいが重い。"+
+      "細身は軽くて加速が良いが悪路で減速しやすい。"+
+      "いま：重さ"+st.weight.toFixed(2)+"t・砂漠の速度×"+
+      roughFactorFor("desert",d.suspension,d.trackShape).toFixed(2)+
+      "・旋回"+st.turnRateDeg.toFixed(0)+"°/秒・加速"+
+      st.accel.toFixed(2)+"m/s²",
+      "<div class='stepperGrid'>"+
+      stepperBox("trackShape.width","履帯の太さ（幅）",false,"履帯の太さ")+
+      stepperBox("trackShape.height","履帯の高さ",false,"履帯の高さ")+
+      stepperBox("trackShape.length","履帯の長さ",false,"履帯の長さ")+
+      stepperBox("trackShape.front","前の持ち上がり",false,"履帯の前の持ち上がり")+
+      stepperBox("trackShape.rear","後ろの持ち上がり",false,"履帯の後ろの持ち上がり")+
+      stepperBox("trackShape.wheels","転輪の数",false,"転輪の数")+
+      stepperBox("trackShape.wheelSize","転輪の大きさ",false,"転輪の大きさ")+
+      "</div>",false);
     html+="<section class='paramRow'><div class='paramHead'>"+
       "<span class='paramName'>走りの目安</span><span class='paramDesc'>"+
       "最高"+st.speedKmh.toFixed(1)+"km/h・0から最高まで約"+st.accelTime.toFixed(1)+
@@ -22377,6 +23184,7 @@ function renderDesignContent(){
   renderDesignStats();
   updateScrollFade($("designPanel"),$("designPanelFade"));
   if(document.getElementById("skelCanvas"))drawSkelCanvas();
+  if(document.getElementById("partSkelCanvas"))drawPartSkelCanvas();
   if(typeof refreshPullOverlay==="function")refreshPullOverlay();
 }
 function updateDesignValues(){
@@ -22559,11 +23367,13 @@ function designToTankPreset(raw){
         rear:d.chamfer.turretRearLeft}},
     gun:{caliber:d.caliber,length:d.barrel},
     engine:{hp:d.engineHp},tracks:d.track,
+    trackShape:cloneDesign(d.trackShape),
     mantletType:d.mantletType,suspension:d.suspension,
     subTurrets:(d.subTurrets||[]).length,
     subTurretList:cloneDesign(d.subTurrets||[]),
     detailParts:cloneDesign(d.detailParts||[]),
-    mg:cloneDesign(d.mg),armorParts:cloneDesign(d.armorParts||[]),
+    mg:cloneDesign(d.mg),mgMounts:cloneDesign(d.mgMounts||[]),
+    armorParts:cloneDesign(d.armorParts||[]),
     cornerRound:d.cornerRound||0};
   if(d.mode==="skel"&&d.skel)obj.skeleton=cloneDesign(d.skel);
   return obj;
@@ -22637,11 +23447,14 @@ function parseTankPreset(text){
     turretScaleH:num(tur.sizeH,1),turretPos:num(tur.pos,0),
     turretPosX:num(tur.posX,0),
     mg:(obj.mg&&typeof obj.mg==="object")?obj.mg:undefined,
+    mgMounts:Array.isArray(obj.mgMounts)?obj.mgMounts:undefined,
     armorParts:Array.isArray(obj.armorParts)?obj.armorParts:[],
     cornerRound:num(obj.cornerRound,0),
     caliber:+gun.caliber,barrel:+gun.length,
     engineHp:num(eng.hp,240),
     track:obj.tracks||"standard",
+    trackShape:(obj.trackShape&&typeof obj.trackShape==="object")
+      ?obj.trackShape:undefined,
     mantletType:mantletType||"standard",
     suspension:suspension||"leaf",
     subTurrets:Array.isArray(obj.subTurretList)?obj.subTurretList
@@ -22733,6 +23546,9 @@ function designStepOnce(path,dir){
     d.chamfer[ck]=next;
     if(d.mirror&&ck.slice(-4)==="Left")
       d.chamfer[ck.slice(0,-4)+"Right"]=next;
+  }else if(path.indexOf("trackShape.")===0){
+    d.trackShape=trackShapeOf(d);
+    d.trackShape[path.split(".")[1]]=next;
   }else d[path]=next;
   /* 砲塔を左右へ寄せるのは非対称配置：左右対称モードは自動でOFF */
   if(path==="turretPosX"&&Math.abs(next)>0.001){
@@ -22777,8 +23593,20 @@ function designSetValue(path,value){
   else if(path==="mantletType")d.mantletType=value;
   else if(path==="suspension")d.suspension=value;
   else if(path==="paint")d.paint=value;
-  else if(path==="mgCoax")d.mg.coax=value==="on";
-  else if(path==="mgHull")d.mg.hull=value;
+  else if(path==="mgCoax"){
+    d.mgMounts=sanitizeMgMounts(d.mgMounts,d.mg)
+      .filter(function(m){return m.kind!=="coax";});
+    if(value==="on")
+      d.mgMounts.unshift({kind:"coax",mount:"turret",tilt:0,size:1});
+    d.mg=mgLegacyOf(d.mgMounts);
+  }
+  else if(path==="mgHull"){
+    d.mgMounts=sanitizeMgMounts(d.mgMounts,d.mg)
+      .filter(function(m){return m.kind!=="fixed";});
+    if(value!=="none")
+      d.mgMounts.push({kind:"fixed",mount:"hull",pos:value,tilt:0,size:1});
+    d.mg=mgLegacyOf(d.mgMounts);
+  }
   /* エンジン出力プリセット（標準240/強化500/超強化1000/最大2000）。
      以前はここで受け取らず捨てていたため、押しても馬力が変わらなかった */
   else if(path==="engineHp")d.engineHp=clamp(Math.round(+value)||d.engineHp,50,2000);
@@ -23255,15 +24083,23 @@ function currentArmorParts(){
   return designState.kind==="hist"?[]
     :sanitizeArmorParts(designState.current.armorParts);
 }
+function currentMgMounts(){
+  return designState.kind==="hist"?[]
+    :sanitizeMgMounts(designState.current.mgMounts,
+      designState.current.mg);
+}
 function attachArrOf(kind){
   return kind==="sub"?currentSubTurrets()
-    :(kind==="armor"?currentArmorParts():currentDetailParts());
+    :(kind==="armor"?currentArmorParts()
+    :(kind==="mg"?currentMgMounts():currentDetailParts()));
 }
 function attachLabelOf(kind){
-  return kind==="sub"?"副砲塔":(kind==="armor"?"装甲パーツ":"細部パーツ");
+  return kind==="sub"?"副砲塔":(kind==="armor"?"装甲パーツ"
+    :(kind==="mg"?"機銃":"細部パーツ"));
 }
 function attachSlotOf(kind){
-  return kind==="sub"?"sub":(kind==="armor"?"armorPart":"detail");
+  return kind==="sub"?"sub":(kind==="armor"?"armorPart"
+    :(kind==="mg"?"mg":"detail"));
 }
 function currentSubTurrets(){
   return designState.kind==="hist"
@@ -23274,6 +24110,12 @@ function writeAttachData(kind,arr){
   if(kind==="armor"){
     if(designState.kind!=="hist"){
       designState.current.armorParts=sanitizeArmorParts(arr);
+      saveDesignState();
+    }
+  }else if(kind==="mg"){
+    if(designState.kind!=="hist"){
+      designState.current.mgMounts=sanitizeMgMounts(arr);
+      designState.current.mg=mgLegacyOf(designState.current.mgMounts);
       saveDesignState();
     }
   }else if(kind==="detail"){
@@ -23370,7 +24212,9 @@ function addAttachAt(kind,typeOrGun,surf){
     if(parts.length>=12){
       designState.msg="細部パーツは最大12個まで。";renderDesignContent();return false;
     }
-    var part={type:typeOrGun,pos:"hullLeft",size:1,color:"#5c6a4a",mount:"hull"};
+    var part={type:typeOrGun,pos:"hullLeft",size:1,
+      color:(typeOrGun==="rivet"||typeOrGun==="rivetRow")
+        ?"#9aa0a4":"#5c6a4a",mount:"hull"};
     if(surf){var sp=attachSnapPos("detail",surf);
       part.x=sp.x;part.y=sp.y;part.z=sp.z;part.ry=sp.ry;part.mount=sp.mount;}
     pushAttachUndo();
@@ -23417,6 +24261,36 @@ function addAttachAt(kind,typeOrGun,surf){
       "）を"+(part2.mount==="turret"
         ?"砲塔に貼った。砲塔と一緒に回るよ。":"車体に貼った。")+
       "厚さ＋下の装甲で判定される。3Dで掴むと動かせる。");
+    return true;
+  }
+  if(kind==="mg"){
+    if(designState.kind==="hist")return false;
+    var mounts=currentMgMounts();
+    if(mounts.length>=MG_MOUNT_MAX){
+      designState.msg="機銃は最大"+MG_MOUNT_MAX+"基まで。";
+      renderDesignContent();return false;
+    }
+    var mgKind=typeOrGun==="fixed"?"fixed":"coax";
+    var mount={kind:mgKind,mount:mgKind==="coax"?"turret":"hull",
+      tilt:0,size:1};
+    if(mgKind==="fixed")mount.pos="frontCenter";
+    if(surf){
+      var spMg=attachSnapPos("mg",surf);
+      mount.x=spMg.x;mount.y=spMg.y;mount.z=spMg.z;
+      mount.ry=spMg.ry;mount.mount=spMg.mount;
+      delete mount.pos;
+    }
+    pushAttachUndo();
+    mounts.push(mount);
+    writeAttachData("mg",mounts);
+    designState.attachSel={kind:"mg",index:mounts.length-1};
+    designState.finalSlot="mg";
+    refreshAttachPanel((mgKind==="coax"?"同軸機銃":"固定機銃")+"を"+
+      (surf?(mount.mount==="turret"
+        ?"砲塔に付けた。砲塔と一緒に回るよ。":"車体に付けた。")
+        :(mgKind==="coax"?"防盾に付けた。主砲と一緒に回るよ。"
+          :"車体正面に付けた。"))+
+      "戦闘では機銃ボタン長押しと自動射撃で撃てる。3Dで掴むと動かせる。");
     return true;
   }
   var subs=currentSubTurrets();
@@ -23473,7 +24347,22 @@ function deleteAttachSel(){
   arrD.splice(sel.index,1);
   writeAttachData(sel.kind,arrD);
   designState.attachSel=null;
+  designState.partSkel=null;
   refreshAttachPanel("外した。間違えたら上の「一つ戻る」。");
+}
+/* 選択中の機銃の傾きを変える（保存データの tilt に残る） */
+function tiltAttachSel(delta){
+  var sel=designState.attachSel;
+  if(!sel||sel.kind!=="mg")return;
+  var arr=attachArrOf("mg");
+  if(!arr[sel.index])return;
+  var next=clamp((arr[sel.index].tilt||0)+delta,-30,45);
+  if(next===(arr[sel.index].tilt||0))return;
+  pushAttachUndo();
+  arr[sel.index].tilt=next;
+  writeAttachData("mg",arr);
+  refreshAttachPanel("機銃"+(sel.index+1)+"の傾きを"+next+"°にした。"+
+    "固定機銃はこの向きを中心に首を振る。");
 }
 /* ---- 選択中パーツのその場ハンドル（橙=回転／緑=大きさ） ----
    リングとハンドルはパーツと同じ親（車体/砲塔）に置くので、
@@ -23645,8 +24534,10 @@ function attachPreviewMove(ev){
   if(surf){
     attachDrag.surf=surf;
     var sp=attachSnapPos(attachDrag.kind,surf);
-    /* 車体⇔砲塔をまたいだら親を付け替えて、その場で一緒に回る側へ移す */
-    if(sp.mount!==attachDrag.mount){
+    /* 車体⇔砲塔をまたいだら親を付け替えて、その場で一緒に回る側へ移す。
+       定位置の同軸（防盾の子）を掴んだときもここで付け替わる */
+    if(sp.mount!==attachDrag.mount||
+       attachDrag.group.parent!==attachParentFor(model,sp.mount)){
       attachDrag.mount=sp.mount;
       attachParentFor(model,sp.mount).add(attachDrag.group);
       var found=model.attachMeshes.filter(function(a){
@@ -23655,7 +24546,8 @@ function attachPreviewMove(ev){
     }
     var lp=attachLocalPos(model,sp.mount,sp.x,sp.y,sp.z);
     attachDrag.group.position.set(lp.x,lp.y,lp.z);
-    if(attachDrag.kind==="detail"||attachDrag.kind==="armor"){
+    if(attachDrag.kind==="detail"||attachDrag.kind==="armor"||
+       attachDrag.kind==="mg"){
       var dragPart=attachArrOf(attachDrag.kind)[attachDrag.index];
       attachDrag.group.rotation.y=sp.ry+
         normalizeAttachRot(dragPart&&dragPart.rot)*Math.PI/180;
@@ -23702,8 +24594,9 @@ function attachPreviewUp(ev){
     if(arrDrop[drag.index]){
       arrDrop[drag.index].x=sp.x;arrDrop[drag.index].y=sp.y;
       arrDrop[drag.index].z=sp.z;arrDrop[drag.index].mount=sp.mount;
-      if(drag.kind==="detail"||drag.kind==="armor")
+      if(drag.kind==="detail"||drag.kind==="armor"||drag.kind==="mg")
         arrDrop[drag.index].ry=sp.ry;
+      if(drag.kind==="mg")delete arrDrop[drag.index].pos;
       if(drag.kind==="armor"){
         var surfFace=drag.surf&&drag.surf.faceId;
         if(surfFace&&surfFace.indexOf("armorpart")!==0&&
@@ -25291,6 +26184,10 @@ function stopSkelMoveHold(){
 window.addEventListener("pointerup",stopSkelMoveHold);
 window.addEventListener("pointercancel",stopSkelMoveHold);
 $("designContent").addEventListener("pointerdown",function(ev){
+  if(ev.target.id==="partSkelCanvas"){
+    if(partSkelDown(ev))ev.preventDefault();
+    return;
+  }
   if(ev.target.id==="skelCanvas"){skelCanvasDown(ev);return;}
   /* 選択系は押した瞬間に効かせる（ドラッグスクロールのクリック抑制対策） */
   var selBtn=ev.target.closest(
@@ -25411,6 +26308,11 @@ window.addEventListener("pointercancel",skelPinchEnd);
 window.addEventListener("pointermove",skelCanvasMove,{passive:false});
 window.addEventListener("pointerup",skelCanvasUp);
 window.addEventListener("pointercancel",skelCanvasUp);
+window.addEventListener("pointermove",function(ev){
+  if(partSkelMove(ev))ev.preventDefault();
+},{passive:false});
+window.addEventListener("pointerup",partSkelUp);
+window.addEventListener("pointercancel",partSkelUp);
 $("designContent").addEventListener("click",function(ev){
   var decoGuideBtn=ev.target.closest("[data-deco-guide]");
   if(decoGuideBtn){openPremiumGuide("装飾（迷彩配色・デカール・旗・名前プレート）");return;}
@@ -25436,6 +26338,48 @@ $("designContent").addEventListener("click",function(ev){
   }
   if(ev.target.closest("[data-attach-delete]")){
     deleteAttachSel();return;
+  }
+  var attachTiltBtn=ev.target.closest("[data-attach-tilt]");
+  if(attachTiltBtn){
+    tiltAttachSel(+attachTiltBtn.dataset.attachTilt||0);return;
+  }
+  if(ev.target.closest("[data-part-skel-open]")){
+    openPartSkel();return;
+  }
+  var partSkelBtn=ev.target.closest(
+    "[data-part-skel-view],[data-part-skel-ring],[data-part-skel-pt],"+
+    "[data-part-skel-addring],[data-part-skel-delring],"+
+    "[data-part-skel-ringz],[data-part-skel-reset],[data-part-skel-close]");
+  if(partSkelBtn){
+    var pd=partSkelBtn.dataset;
+    if(pd.partSkelView!=null)partSkelAction("view",pd.partSkelView);
+    else if(pd.partSkelRing!=null)partSkelAction("ring",pd.partSkelRing);
+    else if(pd.partSkelPt!=null)partSkelAction("pt",pd.partSkelPt);
+    else if(pd.partSkelAddring!=null)partSkelAction("addring");
+    else if(pd.partSkelDelring!=null)partSkelAction("delring");
+    else if(pd.partSkelRingz!=null)partSkelAction("ringz",pd.partSkelRingz);
+    else if(pd.partSkelReset!=null)partSkelAction("reset");
+    else if(pd.partSkelClose!=null)partSkelAction("close");
+    return;
+  }
+  var mgBtn=ev.target.closest("[data-mg-select],[data-mg-remove]");
+  if(mgBtn){
+    var md=mgBtn.dataset;
+    if(md.mgSelect!=null){
+      designState.attachSel={kind:"mg",index:+md.mgSelect};
+      designState.partSkel=null;
+      refreshAttachPanel("機銃"+(+md.mgSelect+1)+
+        "を選んだ。◀▶で向き、傾き−／＋で傾き、3Dでドラッグして移動できる。");
+    }else if(md.mgRemove!=null){
+      pushAttachUndo();
+      var mountsR=currentMgMounts();
+      mountsR.splice(+md.mgRemove,1);
+      writeAttachData("mg",mountsR);
+      designState.attachSel=null;
+      designState.partSkel=null;
+      refreshAttachPanel("機銃を外した。間違えたら上の「一つ戻る」。");
+    }
+    return;
   }
   var subBtn=ev.target.closest("[data-sub-add],[data-sub-remove],[data-sub-pos],"+
     "[data-sub-gun],[data-sub-armor],[data-sub-size]");
@@ -25571,7 +26515,9 @@ $("designContent").addEventListener("click",function(ev){
     if(dd.detailAdd){
       if(dparts.length>=12){designState.msg="細部パーツは最大12個まで。";}
       else{
-        dparts.push({type:dd.detailAdd,pos:"hullLeft",size:1,color:"#5c6a4a"});
+        dparts.push({type:dd.detailAdd,pos:"hullLeft",size:1,
+          color:(dd.detailAdd==="rivet"||dd.detailAdd==="rivetRow")
+            ?"#9aa0a4":"#5c6a4a"});
         designState.attachSel={kind:"detail",index:dparts.length-1};
         setCurrentDetailParts(dparts,"細部パーツを追加した（"+dparts.length+"個）。◀▶で向きを回せる。装甲は変わらない。");
       }
@@ -26148,9 +27094,9 @@ function runDesignTests(){
     designStepOf("weapon")===3&&designStepOf("final")===4&&
     designStepOf("try")===5,
     "構造"+structPaths.length+"項目／装甲厚"+armorPaths.length+"項目");
-  chk("装飾は最後の設定：④最終調整の最後が塗装→装飾→細部→副砲塔",
-    FINAL_SLOTS_CUSTOM.slice(-4).map(function(s){return s[0];}).join(",")===
-      "marking,deco,detail,sub"&&
+  chk("装飾は最後の設定：④最終調整の最後が塗装→装飾→細部→副砲塔→機銃",
+    FINAL_SLOTS_CUSTOM.slice(-5).map(function(s){return s[0];}).join(",")===
+      "marking,deco,detail,sub,mg"&&
     FINAL_SLOTS_HIST.slice(-4).map(function(s){return s[0];}).join(",")===
       "marking,deco,detail,sub",
     FINAL_SLOTS_CUSTOM.map(function(s){return s[1];}).join("→"));
@@ -26789,6 +27735,105 @@ function runDesignTests(){
     "合計"+(apFace?apFace.t:0)+"mm 実効"+
     (apCalc?apCalc.eff.toFixed(0):0)+"mm 重量"+
     chiha.weight.toFixed(2)+"→"+apStats.weight.toFixed(2)+"t");
+  /* 機銃の自由配置：複数・座標と向きの保存・重量加算・限定旋回の基準方向 */
+  var mgFreeD=cloneDesign(DESIGN_PRESETS[3].design);
+  mgFreeD.mgMounts=[
+    {kind:"coax",mount:"turret",x:0.8,y:2.0,z:0.4,ry:Math.PI/2,rot:30,tilt:10,size:1},
+    {kind:"fixed",mount:"hull",x:-0.7,y:1.1,z:2.4,ry:0,rot:45,tilt:5,size:1},
+    {kind:"fixed",mount:"hull",pos:"frontRight",tilt:0,size:1}];
+  var mgFreeStats=designStats(mgFreeD);
+  var mgFreeJson=parseTankPreset(JSON.stringify(
+    designToTankPreset(mgFreeD)));
+  var mgFreeMounts=mgFreeJson.design?mgFreeJson.design.mgMounts:[];
+  chk("機銃・自由配置 3基で重量加算、JSON往復で位置・向き・傾きが保たれる",
+    Math.abs(mgFreeStats.weight-chiha.weight-(0.06+0.08+0.08))<0.01&&
+    mgFreeMounts.length===3&&
+    Math.abs(mgFreeMounts[0].x-0.8)<0.001&&
+    mgFreeMounts[0].mount==="turret"&&mgFreeMounts[0].rot===30&&
+    mgFreeMounts[0].tilt===10&&
+    mgFreeMounts[1].rot===45&&mgFreeMounts[2].pos==="frontRight"&&
+    mgFreeJson.design.mg.coax===true,
+    "重量"+chiha.weight.toFixed(2)+"→"+mgFreeStats.weight.toFixed(2)+
+    "t 機銃"+mgFreeMounts.length+"基");
+  /* 装飾・装甲パーツの骨格編集：形の保存・面積と重量と判定面の追随 */
+  var psD=cloneDesign(DESIGN_PRESETS[3].design);
+  var psArmor={shape:"plate",t:40,size:1,tilt:0,mount:"hull",
+    x:0,y:1.0,z:2.6,ry:0,baseFace:"hull_front_upper"};
+  psArmor.skel=defaultArmorSkel(psArmor);
+  var psArea0=armorPartArea(psArmor);
+  psD.armorParts=[cloneDesign(psArmor)];
+  var psWeight0=designStats(psD).weight;
+  /* 前面リングを横へ広げて面積を増やす */
+  psArmor.skel.rings[0].forEach(function(p){p[0]*=1.8;});
+  psArmor.skel.rings[1].forEach(function(p){p[0]*=1.8;});
+  psD.armorParts=[cloneDesign(psArmor)];
+  psD.detailParts=[{type:"storageBox",pos:"hullLeft",size:1,
+    color:"#5c6a4a",mount:"hull",x:-1.2,y:1.0,z:0,ry:-Math.PI/2,
+    skel:defaultDetailSkel("storageBox")}];
+  psD.detailParts[0].skel.rings.push(
+    psD.detailParts[0].skel.rings[0].map(function(p){
+      return [p[0]*0.5,p[1]+0.3,p[2]+0.4];}));
+  var psStats=designStats(psD);
+  var psFace=faceInList(psStats.faces,"armorpart0");
+  var psJson=parseTankPreset(JSON.stringify(designToTankPreset(psD)));
+  var psRound=psJson.design?psJson.design.armorParts[0]:null;
+  var psDetail=psJson.design?psJson.design.detailParts[0]:null;
+  chk("パーツ骨格 装甲は面積・重量が増えて判定面が残り、装飾と一緒にJSON往復で形が保たれる",
+    Math.abs(psArea0-ARMOR_PART_SHAPES.plate.area)<0.01&&
+    armorPartArea(psArmor)>psArea0*1.5&&
+    psStats.weight>psWeight0+0.05&&
+    !!psFace&&psFace.t===90&&
+    !!psRound&&!!psRound.skel&&psRound.skel.rings.length===2&&
+    Math.abs(psRound.skel.rings[0][3][0]-
+      psArmor.skel.rings[0][3][0])<0.001&&
+    !!psDetail&&!!psDetail.skel&&psDetail.skel.rings.length===3,
+    "面積"+psArea0.toFixed(2)+"→"+armorPartArea(psArmor).toFixed(2)+
+    "m² 重量"+psWeight0.toFixed(2)+"→"+psStats.weight.toFixed(2)+"t");
+  /* 履帯の形：幅広で重く悪路に強く、細身で軽く悪路に弱い。JSON往復 */
+  var trackWideD=cloneDesign(DESIGN_PRESETS[3].design);
+  trackWideD.trackShape={width:1.6,height:1.2,length:1.1,front:0.3,
+    rear:0.1,wheels:7,wheelSize:1.2};
+  var trackWideStats=designStats(trackWideD);
+  var trackNarrowD=cloneDesign(DESIGN_PRESETS[3].design);
+  trackNarrowD.trackShape={width:0.6,height:0.8,length:0.9,front:0,
+    rear:0,wheels:4,wheelSize:0.8};
+  var trackNarrowStats=designStats(trackNarrowD);
+  var trackJson=parseTankPreset(JSON.stringify(
+    designToTankPreset(trackWideD)));
+  chk("履帯の形 幅広は重く砂漠減速が少なく、細身は軽く減速しやすく、JSON往復で保たれる",
+    trackWideStats.weight>chiha.weight+0.3&&
+    trackNarrowStats.weight<chiha.weight-0.2&&
+    roughFactorFor("desert","leaf",trackWideD.trackShape)>
+      roughFactorFor("desert","leaf",null)&&
+    roughFactorFor("desert","leaf",trackNarrowD.trackShape)<
+      roughFactorFor("desert","leaf",null)&&
+    !!trackJson.design&&trackJson.design.trackShape.width===1.6&&
+    trackJson.design.trackShape.front===0.3&&
+    trackJson.design.trackShape.wheels===7,
+    "重量 細身"+trackNarrowStats.weight.toFixed(2)+"／標準"+
+    chiha.weight.toFixed(2)+"／幅広"+trackWideStats.weight.toFixed(2)+
+    "t 砂漠× 細身"+
+    roughFactorFor("desert","leaf",trackNarrowD.trackShape).toFixed(2)+
+    "／幅広"+
+    roughFactorFor("desert","leaf",trackWideD.trackShape).toFixed(2));
+  /* リベット列：装飾として保存・JSON往復、重さはほぼ無視 */
+  var rivetD=cloneDesign(DESIGN_PRESETS[3].design);
+  rivetD.detailParts=[
+    {type:"rivetRow",pos:"hullLeft",size:1.4,color:"#9aa0a4",
+     mount:"turret",x:0.9,y:2.0,z:0.2,ry:Math.PI/2,rot:90},
+    {type:"rivet",pos:"hullFront",size:1,color:"#9aa0a4",
+     mount:"hull",x:-0.5,y:1.2,z:2.8,ry:0}];
+  var rivetJson=parseTankPreset(JSON.stringify(
+    designToTankPreset(rivetD)));
+  var rivetParts=rivetJson.design?rivetJson.design.detailParts:[];
+  chk("リベット 列と1個がJSON往復で位置・向き・大きさごと保たれ、重さはほぼ無視",
+    rivetParts.length===2&&rivetParts[0].type==="rivetRow"&&
+    rivetParts[0].mount==="turret"&&rivetParts[0].rot===90&&
+    Math.abs(rivetParts[0].size-1.4)<0.001&&
+    rivetParts[1].type==="rivet"&&
+    detailPartsWeight(rivetD.detailParts)<0.01,
+    "リベット"+rivetParts.length+"件 重さ"+
+    detailPartsWeight(rivetD.detailParts).toFixed(3)+"t");
   var roundD=cloneDesign(DESIGN_PRESETS[3].design);
   roundD.cornerRound=1;
   var roundStats=designStats(roundD);
