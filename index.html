@@ -6180,16 +6180,16 @@ function mantletOf(d){
 var DESIGN_SUSPENSIONS={
   leaf:{id:"leaf",label:"リーフスプリング（標準）",weightDelta:0,
     speedCoef:1.0,accelCoef:1.0,turnCoef:1.0,roughCoef:1.0,swayCoef:1.0,
-    desc:"標準。重さ・性能とも基準"},
+    desc:"標準。2個1組のボギー台車と板バネの束が見える。重さ・性能とも基準"},
   torsion:{id:"torsion",label:"トーションバー",weightDelta:0.35,
     speedCoef:0.99,accelCoef:1.0,turnCoef:1.03,roughCoef:0.45,swayCoef:0.8,
-    desc:"悪路・砂漠で速度が落ちにくい。+0.35t重い"},
+    desc:"転輪が大きく間隔が広い（千鳥配置）。悪路・砂漠で速度が落ちにくい。+0.35t重い"},
   coil:{id:"coil",label:"コイルスプリング",weightDelta:0.15,
     speedCoef:1.01,accelCoef:1.08,turnCoef:1.06,roughCoef:0.8,swayCoef:0.85,
-    desc:"加速と旋回が少し良い。+0.15t"},
+    desc:"コイルばねの筒が見える。加速と旋回が少し良い。+0.15t"},
   hydro:{id:"hydro",label:"油気圧式",weightDelta:0.55,
     speedCoef:0.98,accelCoef:1.02,turnCoef:1.04,roughCoef:0.65,swayCoef:0.35,
-    desc:"移動中の照準のブレが小さい。+0.55t重い"}
+    desc:"油圧シリンダーの筒が見えて車高が高い。移動中の照準のブレが小さい。+0.55t重い"}
 };
 function suspensionOf(d){
   return DESIGN_SUSPENSIONS[d&&d.suspension]||DESIGN_SUSPENSIONS.leaf;
@@ -13334,6 +13334,268 @@ function buildTurretModule(R,body,module){
 }
 
 /* ============================================================
+   サスペンションの見た目（設計プレビュー・戦闘共通）
+   種類ごとに転輪の大きさ・並びと、ばね／シリンダーの形が変わる。
+   性能の数値は DESIGN_SUSPENSIONS のまま（ここは見た目だけ）。
+   leaf   = 2個1組のボギー台車＋板バネの束
+   torsion= 大径転輪・広い間隔・千鳥配置＋トーションバーアーム
+   coil   = コイルばねの筒（コイルオーバー）
+   hydro  = 油圧シリンダーの筒＋車高高め（車体だけ少し持ち上げる）
+============================================================ */
+function suspensionVisual(d){
+  var id=suspensionOf(d).id;
+  if(id==="torsion")
+    return {id:id,wheelScale:1.24,spread:0.40,rideLift:0.02,trackTopScale:1.03};
+  if(id==="coil")
+    return {id:id,wheelScale:1.0,spread:0.38,rideLift:0.04,trackTopScale:1.0};
+  if(id==="hydro")
+    return {id:id,wheelScale:1.08,spread:0.39,rideLift:0.10,trackTopScale:1.06};
+  return {id:"leaf",wheelScale:0.86,spread:0.32,rideLift:0,trackTopScale:0.97};
+}
+/* 転輪の並び（z位置・半径・左右ずれ）。履帯の形で転輪数を指定した
+   ときはその数を尊重し、並び方と大きさだけ種類で変える */
+function suspensionWheelLayout(d,L,trackTop){
+  var vis=suspensionVisual(d),ts=trackShapeOf(d);
+  var count=ts.wheels||clamp(Math.round(L*1.05),4,7);
+  if(!ts.wheels){
+    if(vis.id==="leaf")count=clamp(count+(count%2),4,8);
+    if(vis.id==="torsion")count=clamp(count-1,4,6);
+  }
+  var wheelR=Math.min(
+    clamp(trackTop*0.34*ts.wheelSize*vis.wheelScale,0.18,0.66),L*0.115);
+  var wheels=[],i,z;
+  if(vis.id==="leaf"){
+    var bogies=Math.ceil(count/2),pairOff=wheelR*1.06;
+    for(i=0;i<count;i++){
+      var b=Math.floor(i/2);
+      var bc=bogies===1?0:(-L*vis.spread+2*L*vis.spread*b/(bogies-1));
+      var inPair=(i%2===0)?-1:1;
+      if(b===bogies-1&&count%2===1)inPair=0;
+      z=(bc+inPair*pairOff)*ts.length;
+      wheels.push({z:z,r:wheelR,xOff:0,bogie:b,bogieZ:bc*ts.length});
+    }
+  }else{
+    for(i=0;i<count;i++){
+      z=(-L*vis.spread+2*L*vis.spread*
+        (count===1?0.5:i/(count-1)))*ts.length;
+      wheels.push({z:z,r:wheelR,
+        xOff:vis.id==="torsion"?(i%2===0?1:-1):0,bogie:-1,bogieZ:z});
+    }
+  }
+  return {vis:vis,count:count,wheelR:wheelR,wheels:wheels};
+}
+/* 車高：履帯・転輪・サスペンション部品（suspGround）は地面に残し、
+   車体側だけ rideLift 分持ち上げる（油気圧式が一番高い） */
+function applySuspensionRideLift(body,d){
+  var lift=suspensionVisual(d).rideLift;
+  if(!lift||!body)return;
+  body.children.forEach(function(c){
+    if(c.userData&&c.userData.suspGround)return;
+    if(c.name==="tracks_left"||c.name==="tracks_right"||
+       c.name==="wheels_left"||c.name==="wheels_right")return;
+    c.position.y+=lift;
+  });
+}
+/* 片側の転輪＋サスペンション部品＋起動輪・誘導輪を作る。
+   回転する転輪は spinner に入れ、部品は車体に固定する */
+function buildSuspensionGear(body,side,faceId,d,L,trackTop,trackX,trackW,
+                             wheelMat,hubMat){
+  var layout=suspensionWheelLayout(d,L,trackTop);
+  var vis=layout.vis,ts=trackShapeOf(d),wheelR=layout.wheelR;
+  var wheelY=wheelR+0.07;
+  var partId=side<0?"wheels_left":"wheels_right";
+  var wheels=[],discs=[];
+  var steel=new THREE.MeshStandardMaterial({color:0x4c4836,
+    roughness:0.85,metalness:0.25,flatShading:true});
+  var dark=new THREE.MeshStandardMaterial({color:0x2e2c26,
+    roughness:0.9,metalness:0.2,flatShading:true});
+  var springMat=new THREE.MeshStandardMaterial({color:0x454b52,
+    roughness:0.55,metalness:0.5,flatShading:true});
+  var chrome=new THREE.MeshStandardMaterial({color:0xc9ced4,
+    roughness:0.3,metalness:0.85,flatShading:true});
+  var barrelMat=new THREE.MeshStandardMaterial({color:0x55603c,
+    roughness:0.7,metalness:0.3,flatShading:true});
+  var leafMat=new THREE.MeshStandardMaterial({color:0x6a5c42,
+    roughness:0.85,metalness:0.3,flatShading:true});
+  function mesh(geo,mat,x,y,z,rx,ry,rz){
+    var m=new THREE.Mesh(geo,mat);
+    m.position.set(x,y,z);
+    m.rotation.set(rx||0,ry||0,rz||0);
+    m.castShadow=false;m.receiveShadow=true;
+    m.userData.faceId=faceId;
+    m.userData.partId=partId;
+    m.userData.major=false;
+    m.userData.customVisible=true;
+    m.userData.suspGround=true;
+    m.userData.ownedMat=true;
+    body.add(m);
+    return m;
+  }
+  /* YZ平面で2点を結ぶ筒（ばね・シリンダー・アーム用） */
+  function strut(mat,r,x,y1,z1,y2,z2,seg){
+    var dy=y2-y1,dz=z2-z1,len=Math.max(0.01,Math.hypot(dy,dz));
+    return mesh(cylGeo(r,r,len,seg||8),mat,x,(y1+y2)/2,(z1+z2)/2,
+      Math.atan2(dz,dy),0,0);
+  }
+  function boxBetween(mat,w,thick,x,y1,z1,y2,z2){
+    var dy=y2-y1,dz=z2-z1,len=Math.max(0.01,Math.hypot(dy,dz));
+    return mesh(boxGeo(w,len,thick),mat,x,(y1+y2)/2,(z1+z2)/2,
+      Math.atan2(dz,dy),0,0);
+  }
+  /* 上側の取り付けブラケット（車体側へ伸ばす） */
+  function topBracket(x,y,z){
+    mesh(boxGeo(trackW*0.85,0.09,0.15),dark,
+      side*(trackX+trackW*0.02),y,z);
+    mesh(boxGeo(0.10,0.14,0.13),steel,x,y-0.05,z);
+  }
+  var gearX=side*(trackX+trackW*0.36);
+
+  /* ---- 転輪（回転する） ---- */
+  layout.wheels.forEach(function(w){
+    var spinner=new THREE.Group();
+    spinner.position.set(side*(trackX+w.xOff*trackW*0.17),wheelY,w.z);
+    spinner.userData.suspGround=true;
+    var disc=new THREE.Mesh(cylGeo(w.r,w.r,trackW*0.72,12),wheelMat);
+    disc.rotation.z=Math.PI/2;
+    disc.castShadow=false;disc.receiveShadow=true;
+    disc.userData.faceId=faceId;
+    disc.userData.partId=partId;
+    disc.userData.major=false;
+    disc.userData.baseColor=wheelMat.color.getHex();
+    disc.userData.baseMap=null;
+    disc.userData.customVisible=true;
+    spinner.add(disc);
+    var hub=new THREE.Mesh(
+      cylGeo(w.r*0.34,w.r*0.34,trackW*0.82,10),hubMat);
+    hub.rotation.z=Math.PI/2;
+    hub.userData.customVisible=true;
+    spinner.add(hub);
+    body.add(spinner);
+    wheels.push({spinner:spinner,radius:w.r,side:side});
+    discs.push(disc);
+  });
+
+  /* ---- 種類ごとの部品 ---- */
+  if(vis.id==="leaf"){
+    /* ボギー台車：2個1組をフレームでつなぎ、上に板バネの束 */
+    var seen={};
+    layout.wheels.forEach(function(w){
+      if(seen[w.bogie])return;
+      seen[w.bogie]=true;
+      var bz=w.bogieZ,pairOff=wheelR*1.06;
+      var frameY=wheelY+wheelR*0.42;
+      var fx=side*(trackX+trackW*0.30);
+      mesh(boxGeo(trackW*0.46,0.11,pairOff*2+wheelR*0.9),steel,
+        fx,frameY,bz);
+      [-1,1].forEach(function(e){
+        mesh(boxGeo(trackW*0.4,frameY-wheelY+0.08,0.09),dark,
+          fx,(frameY+wheelY)/2,bz+e*pairOff);
+      });
+      /* 板バネの束：長さの違う板を重ね、両端を下げて弓なりに */
+      var bundleY=Math.min(trackTop-0.19,wheelY+wheelR+0.17);
+      var bogieLen=pairOff*2+wheelR*1.6;
+      for(var layer=0;layer<4;layer++){
+        var len=bogieLen*(1-layer*0.13),ly=bundleY-layer*0.047;
+        mesh(boxGeo(trackW*0.44,0.042,len*0.54),leafMat,fx,ly,bz);
+        [-1,1].forEach(function(e){
+          mesh(boxGeo(trackW*0.44,0.042,len*0.32),leafMat,
+            fx,ly-0.038,bz+e*len*0.38,-e*0.30,0,0);
+        });
+      }
+      mesh(boxGeo(trackW*0.5,0.17,0.13),dark,fx,bundleY-0.05,bz);
+      mesh(boxGeo(0.09,Math.max(0.05,bundleY-frameY),0.11),steel,
+        fx,(bundleY+frameY)/2,bz);
+      [-1,1].forEach(function(e){
+        boxBetween(dark,0.05,0.07,fx,
+          bundleY-0.09,bz+e*bogieLen*0.44,frameY,bz+e*pairOff);
+      });
+    });
+  }else if(vis.id==="torsion"){
+    /* トーションバーアーム：転輪の軸から斜め後ろ上へ伸びる腕と、
+       車体側のトーションバー筒。ばねは見えない */
+    layout.wheels.forEach(function(w){
+      var ax=side*(trackX+w.xOff*trackW*0.17+trackW*0.30);
+      var yA=Math.min(trackTop-0.08,wheelY+wheelR*1.3);
+      var zA=w.z-wheelR*1.05;
+      boxBetween(steel,0.10,0.16,ax,wheelY,w.z,yA,zA);
+      mesh(cylGeo(0.075,0.075,trackW*0.66,10),dark,
+        side*(trackX+trackW*0.06),yA,zA,0,0,Math.PI/2);
+      mesh(cylGeo(wheelR*0.2,wheelR*0.2,0.07,10),dark,
+        ax+side*0.05,wheelY,w.z,0,0,Math.PI/2);
+    });
+  }else if(vis.id==="coil"){
+    /* コイルオーバー：斜めの筒にコイルばね（輪の重なり）が巻く */
+    var coilKey="suspCoil";
+    if(!_geoCache[coilKey])
+      _geoCache[coilKey]=new THREE.TorusGeometry(0.105,0.026,6,14);
+    layout.wheels.forEach(function(w){
+      var yTop=trackTop-0.04+vis.rideLift,zTop=w.z-0.30;
+      var yBot=wheelY+0.02,zBot=w.z+0.05;
+      strut(dark,0.042,gearX,yBot,zBot,yTop,zTop,8);
+      var dy=yTop-yBot,dz=zTop-zBot;
+      var ringRx=Math.atan2(-dy,dz);
+      for(var i=0;i<6;i++){
+        var t=0.16+0.68*i/5;
+        mesh(_geoCache[coilKey],springMat,gearX,
+          yBot+dy*t,zBot+dz*t,ringRx,0,0);
+      }
+      [0.10,0.90].forEach(function(t){
+        strut(steel,0.12,gearX,
+          yBot+dy*(t-0.03),zBot+dz*(t-0.03),
+          yBot+dy*(t+0.03),zBot+dz*(t+0.03),10);
+      });
+      topBracket(gearX,yTop+0.03,zTop);
+      mesh(boxGeo(0.10,0.13,0.12),steel,gearX,wheelY,w.z+0.04);
+    });
+  }else{ /* hydro */
+    /* 油圧シリンダー：太い筒＋光るピストン棒＋ホース。車高は高め */
+    layout.wheels.forEach(function(w){
+      var yTop=trackTop+0.02+vis.rideLift,zTop=w.z-0.22;
+      var yBot=wheelY,zBot=w.z+0.04;
+      function pt(t){return [yBot+(yTop-yBot)*t,zBot+(zTop-zBot)*t];}
+      var pTop=pt(1),pBarrel=pt(0.44),pRod=pt(0.04);
+      strut(barrelMat,0.098,gearX,pBarrel[0],pBarrel[1],
+        pTop[0],pTop[1],12);
+      strut(chrome,0.048,gearX,pRod[0],pRod[1],
+        pt(0.52)[0],pt(0.52)[1],10);
+      strut(dark,0.115,gearX,pt(0.90)[0],pt(0.90)[1],
+        pTop[0],pTop[1],12);
+      strut(dark,0.11,gearX,pt(0.40)[0],pt(0.40)[1],
+        pt(0.50)[0],pt(0.50)[1],12);
+      /* 油圧ホース（筒の頭から車体側へ） */
+      strut(dark,0.022,gearX,yTop,zTop,yTop+0.10,zTop-0.16,6);
+      strut(dark,0.022,gearX,yTop+0.10,zTop-0.16,
+        yTop+0.06,zTop-0.34,6);
+      topBracket(gearX,yTop+0.05,zTop);
+      mesh(boxGeo(0.11,0.14,0.13),steel,gearX,wheelY,w.z+0.03);
+    });
+  }
+
+  /* ---- 起動輪・誘導輪 ---- */
+  var idlerR=clamp(wheelR/vis.wheelScale*0.92,0.16,0.60);
+  [[L*0.44*ts.length,trackTop*0.62+ts.front*0.8],
+   [-L*0.44*ts.length,trackTop*0.58+ts.rear*0.8]].forEach(function(pos){
+    var spinner2=new THREE.Group();
+    spinner2.position.set(side*trackX,pos[1],pos[0]);
+    spinner2.userData.suspGround=true;
+    var disc2=new THREE.Mesh(
+      cylGeo(idlerR,idlerR,trackW*0.66,12),hubMat);
+    disc2.rotation.z=Math.PI/2;
+    disc2.userData.faceId=faceId;
+    disc2.userData.partId=partId;
+    disc2.userData.major=false;
+    disc2.userData.baseColor=0x35322a;
+    disc2.userData.baseMap=null;
+    disc2.userData.customVisible=true;
+    spinner2.add(disc2);
+    body.add(spinner2);
+    wheels.push({spinner:spinner2,radius:idlerR,side:side});
+    discs.push(disc2);
+  });
+  return {wheels:wheels,discs:discs,layout:layout};
+}
+
+/* ============================================================
    設計モードの手続きモデル
    車体寸法・前面傾斜・砲塔形状・砲身長・増加装甲・履帯幅を
    そのまま見た目と判定面へ反映する。転輪回転・履帯スクロール付き。
@@ -13367,7 +13629,8 @@ function buildSkeletonTank(veh,isPlayer,opts){
   var trackW=st.trackW;
   var hullHalf=st.hullW/2;
   var trackX=hullHalf+trackW*0.19;
-  var trackTop=clamp(H*0.68,0.82,1.20)*trackShapeOf(d).height;
+  var trackTop=clamp(H*0.68,0.82,1.20)*trackShapeOf(d).height*
+    suspensionVisual(d).trackTopScale;
   var hullMat=veh.colHull,turMat=veh.colTurret;
   activePlateTex=scheme.vehicle==="stuart"?tankTexStuart:tankTexChiha;
   var grp=new THREE.Group(),body=new THREE.Group();
@@ -13605,10 +13868,9 @@ function buildSkeletonTank(veh,isPlayer,opts){
     trackMesh.userData.baseMap=tex;
     trackMesh.userData.ownedMat=true;
     trackMesh.userData.customVisible=true;
+    trackMesh.userData.suspGround=true;
     body.add(trackMesh);
     directArmor.push(trackMesh);
-    var wheelCount=trackShapeOf(d).wheels||clamp(Math.round(L*1.05),4,7);
-    var wheelR=clamp(trackTop*0.34*trackShapeOf(d).wheelSize,0.20,0.60);
     var wheelMat=new THREE.MeshStandardMaterial({
       color:scheme.vehicle==="stuart"?0x4a5638:0x5d5836,
       roughness:0.88,metalness:0.08,flatShading:true,
@@ -13616,44 +13878,10 @@ function buildSkeletonTank(veh,isPlayer,opts){
     var hubMat=new THREE.MeshStandardMaterial({color:0x35322a,
       roughness:0.9,metalness:0.1,flatShading:true,
       side:THREE.DoubleSide,transparent:false,opacity:1,depthWrite:true});
-    for(var wi=0;wi<wheelCount;wi++){
-      var wz=(-L*0.38+(L*0.76)*(wheelCount===1?0.5:wi/(wheelCount-1)))*trackShapeOf(d).length;
-      var spinner=new THREE.Group();
-      spinner.position.set(side*trackX,wheelR+0.07,wz);
-      var disc=new THREE.Mesh(cylGeo(wheelR,wheelR,trackW*0.72,12),wheelMat);
-      disc.rotation.z=Math.PI/2;
-      disc.castShadow=false;disc.receiveShadow=true;
-      disc.userData.faceId=faceId;
-      disc.userData.partId=side<0?"wheels_left":"wheels_right";
-      disc.userData.major=false;
-      disc.userData.baseColor=wheelMat.color.getHex();
-      disc.userData.baseMap=null;
-      disc.userData.customVisible=true;
-      spinner.add(disc);
-      var hub=new THREE.Mesh(cylGeo(wheelR*0.34,wheelR*0.34,trackW*0.82,10),hubMat);
-      hub.rotation.z=Math.PI/2;
-      hub.userData.customVisible=true;
-      spinner.add(hub);
-      body.add(spinner);
-      wheels.push({spinner:spinner,radius:wheelR,side:side});
-      directArmor.push(disc);
-    }
-    [[L*0.44*trackShapeOf(d).length,trackTop*0.62+trackShapeOf(d).front*0.8],[-L*0.44*trackShapeOf(d).length,trackTop*0.58+trackShapeOf(d).rear*0.8]].forEach(function(pos){
-      var spinner2=new THREE.Group();
-      spinner2.position.set(side*trackX,pos[1],pos[0]);
-      var disc2=new THREE.Mesh(cylGeo(wheelR*0.92,wheelR*0.92,trackW*0.66,12),hubMat);
-      disc2.rotation.z=Math.PI/2;
-      disc2.userData.faceId=faceId;
-      disc2.userData.partId=side<0?"wheels_left":"wheels_right";
-      disc2.userData.major=false;
-      disc2.userData.baseColor=0x35322a;
-      disc2.userData.baseMap=null;
-      disc2.userData.customVisible=true;
-      spinner2.add(disc2);
-      body.add(spinner2);
-      wheels.push({spinner:spinner2,radius:wheelR*0.92,side:side});
-      directArmor.push(disc2);
-    });
+    var suspGear=buildSuspensionGear(body,side,faceId,d,L,trackTop,
+      trackX,trackW,wheelMat,hubMat);
+    suspGear.wheels.forEach(function(w){wheels.push(w);});
+    suspGear.discs.forEach(function(m){directArmor.push(m);});
   });
 
   var hpBg=null,hpFg=null;
@@ -13694,13 +13922,14 @@ function buildSkeletonTank(veh,isPlayer,opts){
     equipNodes:{},glbAttached:false,trackTexL:trackTexL,trackTexR:trackTexR,
     hullModuleId:"custom_hull",turretModuleId:"custom_turret",
     gunModuleId:"custom_gun",cogMarker:cogMarker,designStats:st,
-    coaxMuzzle:coaxMuzzle};
+    coaxMuzzle:coaxMuzzle,suspensionVis:suspensionVisual(d)};
   refreshDecalVisibility(model);
   if(armorViewMode!==0)applyArmorViewModel(model,isPlayer);
   applyDeco(model,d.deco,d.name,d.detailParts);
   addSubTurretMeshes(model,d);
   addArmorPartMeshes(model,d);
   addMgMountMeshes(model,d,L,deckY,st.hullW);
+  applySuspensionRideLift(body,d);
   return model;
 }
 function buildCustomTank(veh,isPlayer,opts){
@@ -13713,7 +13942,8 @@ function buildCustomTank(veh,isPlayer,opts){
   var trackW=DESIGN_TRACKS[d.track].width*clamp(W/2.3,0.82,1.48);
   var bodyW=Math.max(1.15,W-trackW*1.38);
   var trackX=W/2-trackW/2;
-  var trackTop=clamp(H*0.68,0.82,1.20)*trackShapeOf(d).height;
+  var trackTop=clamp(H*0.68,0.82,1.20)*trackShapeOf(d).height*
+    suspensionVisual(d).trackTopScale;
   var hullMat=veh.colHull,turMat=veh.colTurret;
   activePlateTex=scheme.vehicle==="stuart"?tankTexStuart:tankTexChiha;
   var grp=new THREE.Group(),body=new THREE.Group();
@@ -14090,10 +14320,9 @@ function buildCustomTank(veh,isPlayer,opts){
     trackMesh.userData.baseMap=tex;
     trackMesh.userData.ownedMat=true;
     trackMesh.userData.customVisible=true;
+    trackMesh.userData.suspGround=true;
     body.add(trackMesh);
     directArmor.push(trackMesh);
-    var wheelCount=trackShapeOf(d).wheels||clamp(Math.round(L*1.05),4,7);
-    var wheelR=clamp(trackTop*0.34*trackShapeOf(d).wheelSize,0.20,0.60);
     var wheelMat=new THREE.MeshStandardMaterial({
       color:scheme.vehicle==="stuart"?0x4a5638:0x5d5836,
       roughness:0.88,metalness:0.08,flatShading:true,
@@ -14101,45 +14330,10 @@ function buildCustomTank(veh,isPlayer,opts){
     var hubMat=new THREE.MeshStandardMaterial({color:0x35322a,
       roughness:0.9,metalness:0.1,flatShading:true,
       side:THREE.DoubleSide,transparent:false,opacity:1,depthWrite:true});
-    for(var wi=0;wi<wheelCount;wi++){
-      var wz=(-L*0.38+(L*0.76)*(wheelCount===1?0.5:wi/(wheelCount-1)))*trackShapeOf(d).length;
-      var spinner=new THREE.Group();
-      spinner.position.set(side*trackX,wheelR+0.07,wz);
-      var disc=new THREE.Mesh(cylGeo(wheelR,wheelR,trackW*0.72,12),wheelMat);
-      disc.rotation.z=Math.PI/2;
-      disc.castShadow=false;disc.receiveShadow=true;
-      disc.userData.faceId=faceId;
-      disc.userData.partId=side<0?"wheels_left":"wheels_right";
-      disc.userData.major=false;
-      disc.userData.baseColor=wheelMat.color.getHex();
-      disc.userData.baseMap=null;
-      disc.userData.customVisible=true;
-      spinner.add(disc);
-      var hub=new THREE.Mesh(cylGeo(wheelR*0.34,wheelR*0.34,trackW*0.82,10),hubMat);
-      hub.rotation.z=Math.PI/2;
-      hub.userData.customVisible=true;
-      spinner.add(hub);
-      body.add(spinner);
-      wheels.push({spinner:spinner,radius:wheelR,side:side});
-      directArmor.push(disc);
-    }
-    /* 起動輪・誘導輪 */
-    [[L*0.44*trackShapeOf(d).length,trackTop*0.62+trackShapeOf(d).front*0.8],[-L*0.44*trackShapeOf(d).length,trackTop*0.58+trackShapeOf(d).rear*0.8]].forEach(function(pos){
-      var spinner2=new THREE.Group();
-      spinner2.position.set(side*trackX,pos[1],pos[0]);
-      var disc2=new THREE.Mesh(cylGeo(wheelR*0.92,wheelR*0.92,trackW*0.66,12),hubMat);
-      disc2.rotation.z=Math.PI/2;
-      disc2.userData.faceId=faceId;
-      disc2.userData.partId=side<0?"wheels_left":"wheels_right";
-      disc2.userData.major=false;
-      disc2.userData.baseColor=0x35322a;
-      disc2.userData.baseMap=null;
-      disc2.userData.customVisible=true;
-      spinner2.add(disc2);
-      body.add(spinner2);
-      wheels.push({spinner:spinner2,radius:wheelR*0.92,side:side});
-      directArmor.push(disc2);
-    });
+    var suspGear=buildSuspensionGear(body,side,faceId,d,L,trackTop,
+      trackX,trackW,wheelMat,hubMat);
+    suspGear.wheels.forEach(function(w){wheels.push(w);});
+    suspGear.discs.forEach(function(m){directArmor.push(m);});
   });
 
   var hpBg=null,hpFg=null;
@@ -14180,13 +14374,14 @@ function buildCustomTank(veh,isPlayer,opts){
     equipNodes:{},glbAttached:false,trackTexL:trackTexL,trackTexR:trackTexR,
     hullModuleId:"custom_hull",turretModuleId:"custom_turret",
     gunModuleId:"custom_gun",cogMarker:cogMarker,designStats:st,
-    coaxMuzzle:coaxMuzzle};
+    coaxMuzzle:coaxMuzzle,suspensionVis:suspensionVisual(d)};
   refreshDecalVisibility(model);
   if(armorViewMode!==0)applyArmorViewModel(model,isPlayer);
   applyDeco(model,d.deco,d.name,d.detailParts);
   addSubTurretMeshes(model,d);
   addArmorPartMeshes(model,d);
   addMgMountMeshes(model,d,L,H,bodyW);
+  applySuspensionRideLift(body,d);
   return model;
 }
 
@@ -27618,6 +27813,28 @@ function runDesignTests(){
     "t／コイル 加速"+suspStats.coil.accel.toFixed(2)+" 旋回"+
     suspStats.coil.turnRateDeg.toFixed(0)+"°/s／油気圧 ブレ×"+
     DESIGN_SUSPENSIONS.hydro.swayCoef);
+  var suspLayout={};
+  Object.keys(DESIGN_SUSPENSIONS).forEach(function(k){
+    var ld=cloneDesign(mantBase);ld.suspension=k;
+    suspLayout[k]=suspensionWheelLayout(ld,5.65,1.06);
+  });
+  chk("サスペンション見た目 リーフは2個1組ボギー・トーションバーは大径広間隔千鳥・油気圧は車高が高い",
+    suspLayout.leaf.wheels.length===6&&
+    Math.abs(suspLayout.leaf.wheels[1].z-suspLayout.leaf.wheels[0].z)<
+      Math.abs(suspLayout.leaf.wheels[2].z-suspLayout.leaf.wheels[1].z)&&
+    suspLayout.torsion.wheelR>suspLayout.coil.wheelR&&
+    suspLayout.torsion.wheels.length<suspLayout.coil.wheels.length&&
+    suspLayout.torsion.wheels[0].xOff!==suspLayout.torsion.wheels[1].xOff&&
+    suspLayout.hydro.wheelR>suspLayout.leaf.wheelR&&
+    suspensionVisual({suspension:"hydro"}).rideLift>
+      suspensionVisual({suspension:"coil"}).rideLift&&
+    suspensionVisual({suspension:"leaf"}).rideLift===0,
+    "リーフ "+suspLayout.leaf.wheels.length+"輪2個1組 半径"+
+    suspLayout.leaf.wheelR.toFixed(2)+"m／トーション 半径"+
+    suspLayout.torsion.wheelR.toFixed(2)+"m "+
+    suspLayout.torsion.wheels.length+"輪／コイル 半径"+
+    suspLayout.coil.wheelR.toFixed(2)+"m／油気圧 車高+"+
+    suspensionVisual({suspension:"hydro"}).rideLift.toFixed(2)+"m");
   var frontProj=skelProject([-1,1.5,2],"front",0);
   var frontMoved=cloneDesign(skelMoved);
   frontMoved.skel.hull.rings[0][2][0]-=0.3;
