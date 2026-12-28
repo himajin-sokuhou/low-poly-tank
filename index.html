@@ -3018,7 +3018,7 @@
       <section class="manualStep" id="manualStep3">
         <h2>③ 武装（主砲とエンジン）</h2>
         <ul>
-          <li><b>主砲の口径・砲身の長さ</b>：大きいほど強いけど、重くて装填も遅くなる</li>
+          <li><b>主砲の口径・砲身の長さ・防盾の形</b>：大きいほど強いけど、重くて装填も遅くなる。超短砲身L/15は軽い代わりに貫通が下がる。<b>戦車A・Bも③武装／④最終調整の「主砲」で改造できる</b>（保存すると出撃に反映、リセットで元の砲に戻る）</li>
           <li><b>エンジン出力</b>：盛るほど速いけど、エンジン自体が重くなる</li>
           <li>履帯の幅で旋回の速さも変わるよ</li>
           <li><b>機銃（同軸・固定）</b>：④装飾の「機銃」で装飾と同じようにドラッグして好きな場所に付けられる（複数可）。固定機銃は付けた向きを中心に左右±25°旋回。戦闘中は機銃ボタン長押し（Fキー）でも、近距離の敵へ自動でも撃てる。装飾・装甲パーツは選んで「骨格で形を変える」で立体の形自体も編集できる</li>
@@ -3034,6 +3034,7 @@
           <li>◀▶ボタンで向き、−／＋ボタンで大きさも変えられる。副砲塔は砲身の向きが変わるよ</li>
           <li>パーツ本体をドラッグすれば、車体から砲塔へ付け替えもできる</li>
           <li><b>装甲パーツ</b>：板・箱・楔形・丸型の立体を貼ると、その部分はパーツの厚さ＋下の装甲で判定される。片側だけ厚くもできる</li>
+          <li><b>戦車A・Bの装飾</b>：機銃・装甲パーツ・リベット・細部パーツ・副砲塔を④最終調整で付けられる。保存すると出撃にも見えて、重さも再計算される</li>
         </ul>
       </section>
       <section class="manualStep" id="manualStep5">
@@ -6121,10 +6122,22 @@ var EQUIP_ADDONS=[
 /* ============================================================
    自車構成（改造画面で適用・保存。敵AIと射撃場の的は標準構成）
 ============================================================ */
+/* 戦車A・Bの主砲の標準（口径・砲身長・防盾）。
+   標準のままなら従来の砲モジュール（貫通・初速・見た目）をそのまま使い、
+   変えたときだけ設計モードと同じ口径・砲身長の式で再計算する。
+   戦車Bの標準砲身はL/55（37mm砲の長さ相当）、戦車AはL/40が基準 */
+function histGunDefault(vehKey){
+  return vehKey==="chiha"
+    ?{caliber:47,barrel:40,mantletType:"standard"}
+    :{caliber:37,barrel:55,mantletType:"standard"};
+}
 function standardConfig(vehKey){
+  var gd=histGunDefault(vehKey);
   return vehKey==="chiha"
     ?{hull:"chiha_hull_chihe",turret:"chiha_turret_shinhoto47",engine:"chiha_engine_240",
       engineHp:240,marking:"chiha_late_solid_hinomaru",
+      gunCaliber:gd.caliber,gunBarrel:gd.barrel,mantletType:gd.mantletType,
+      armorParts:[],mgMounts:[],mg:{coax:false,hull:"none"},
       /* 戦車Aの初期状態は増加装甲なし（前面板・スカート・砲塔板とも外した状態） */
       armorFront:false,armorSkirt:false,armorTurret:false,
       armorFrontMm:0,armorSkirtMm:0,armorTurretMm:0,
@@ -6132,6 +6145,8 @@ function standardConfig(vehKey){
       sandShield:false,aaMg:false,spareTrack:false}
     :{hull:"stuart_hull_m3a1",turret:"stuart_turret_m3a1",engine:"stuart_engine_gas235",
       engineHp:235,marking:"stuart_od",
+      gunCaliber:gd.caliber,gunBarrel:gd.barrel,mantletType:gd.mantletType,
+      armorParts:[],mgMounts:[],mg:{coax:false,hull:"none"},
       armorFront:false,armorSkirt:false,armorTurret:false,
       armorFrontMm:0,armorSkirtMm:0,armorTurretMm:0,
       sandShield:false,aaMg:false,spareTrack:false};
@@ -6159,6 +6174,16 @@ function sanitizeConfig(vehKey,cfg){
   out.spareTrack=vehKey==="stuart"&&!!cfg.spareTrack;
   /* 戦車Aの増加装甲を一度外した印（外した後に自分で付け直すのは自由） */
   if(vehKey==="chiha")out.addArmorCleared=!!cfg.addArmorCleared;
+  /* 主砲の改造（口径・砲身長・防盾）と装飾（装甲パーツ・機銃）。
+     旧データには無いので標準値・空になる */
+  out.gunCaliber=DESIGN_GUNS[cfg.gunCaliber]?+cfg.gunCaliber
+    :histGunDefault(vehKey).caliber;
+  out.gunBarrel=DESIGN_BARRELS[cfg.gunBarrel]?+cfg.gunBarrel
+    :histGunDefault(vehKey).barrel;
+  out.mantletType=DESIGN_MANTLETS[cfg.mantletType]?cfg.mantletType:"standard";
+  out.armorParts=sanitizeArmorParts(cfg.armorParts);
+  out.mgMounts=sanitizeMgMounts(cfg.mgMounts,cfg.mg);
+  out.mg=mgLegacyOf(out.mgMounts);
   out.deco=sanitizeDeco(cfg.deco);
   out.detailParts=sanitizeDetailParts(cfg.detailParts);
   out.subTurrets=sanitizeSubTurrets(cfg.subTurrets);
@@ -6177,6 +6202,36 @@ function migrateChihaAddArmor(cfg){
   out.addArmorCleared=true;
   return out;
 }
+/* 構成の主砲データ。標準の口径・砲身長なら従来モジュールの砲弾を
+   そのまま使い、変えたら設計モードと同じ式（designGunData）で
+   貫通・ダメージ・装填・初速を再計算する。防盾の形は判定面と
+   重量・見た目（幅・高さ）に効く */
+function configGunData(vehKey,cfg){
+  cfg=sanitizeConfig(vehKey,cfg);
+  var base=GUN_MODULES[TURRET_MODULES[cfg.turret].gunId];
+  var def=histGunDefault(vehKey);
+  var mant=DESIGN_MANTLETS[cfg.mantletType]||DESIGN_MANTLETS.standard;
+  var scaleX=((0.55+cfg.gunCaliber*0.0042)/(0.55+def.caliber*0.0042))*mant.wCoef;
+  var scaleY=((0.48+cfg.gunCaliber*0.0012)/(0.48+def.caliber*0.0012))*mant.hCoef;
+  var lenScale=clamp((cfg.gunCaliber*cfg.gunBarrel)/(def.caliber*def.barrel),
+    0.25,2.8);
+  var isStdGun=cfg.gunCaliber===def.caliber&&cfg.gunBarrel===def.barrel;
+  var design=isStdGun?null:designGunData(
+    {caliber:cfg.gunCaliber,barrel:cfg.gunBarrel});
+  var shells=isStdGun?base.shells:design.shells;
+  return {id:isStdGun?base.id:("hist_gun_"+vehKey),
+    caliber:cfg.gunCaliber,barrel:cfg.gunBarrel,
+    mantletType:cfg.mantletType,
+    name:isStdGun?base.name:(cfg.gunCaliber+"mm砲 L/"+cfg.gunBarrel),
+    pen100:penAtDistance(shells[0],100),
+    damage:shells[0].damage,reload:shells[0].reload,
+    velocity:shells[0].velocity,shells:shells,
+    barrelLen:base.barrelLen*lenScale,
+    barrelR:base.barrelR*((cfg.gunCaliber/2000+0.028)/(def.caliber/2000+0.028)),
+    mantletW:base.mantletW*scaleX,mantletH:base.mantletH*scaleY,
+    lenScale:lenScale,mantletScaleX:scaleX,mantletScaleY:scaleY,
+    customized:!isStdGun||cfg.mantletType!=="standard"};
+}
 /* 構成の判定面（車体＋砲塔＋追加装甲の加算） */
 function configFaces(vehKey,cfg){
   cfg=sanitizeConfig(vehKey,cfg);
@@ -6190,12 +6245,23 @@ function configFaces(vehKey,cfg){
       if(f){f.t+=mm;f.label+="＋追加"+mm+"mm";}
     });
   });
+  /* 防盾の形：丸型は実効が上がり、ワイドは砲塔前面の弱点が狭く、
+     小型は広くなる（設計モードと同じ係数） */
+  var mant=DESIGN_MANTLETS[cfg.mantletType]||DESIGN_MANTLETS.standard;
+  if(mant.id!=="standard"){
+    var maF=faceInList(faces,"turret_mantlet");
+    if(maF){maF.t*=mant.effCoef;maF.label+="（"+mant.label+"）";}
+    var tfF=faceInList(faces,"turret_front");
+    if(tfF)tfF.t*=mant.coverCoef;
+  }
   sanitizeSubTurrets(cfg.subTurrets).forEach(function(st,i){
     var r=10*DEG;
     faces.push({id:"subturret"+i,part:"hull",partId:"hull",
       label:"副砲塔"+(i+1),t:st.armor,slope:10,
       n:[0,Math.sin(r),Math.cos(r)]});
   });
+  /* 装甲パーツ（貼り付け立体）：パーツ厚さ＋下の装甲で判定 */
+  armorPartFaces(cfg,faces).forEach(function(f){faces.push(f);});
   return faces;
 }
 /* 構成の重量・性能（PW式）。重量は設計モード・初心者モードと同じ式で
@@ -6210,6 +6276,10 @@ function configStats(vehKey,cfg){
   var d=cloneDesign(designPresetById(
     vehKey==="chiha"?"chihe":"stuart").design);
   d.engineHp=hp;
+  /* 主砲・防盾・装甲パーツ・機銃も設計モードと同じ重量式で再計算 */
+  d.caliber=cfg.gunCaliber;d.barrel=cfg.gunBarrel;
+  d.mantletType=cfg.mantletType;
+  d.armorParts=cfg.armorParts;d.mgMounts=cfg.mgMounts;d.mg=cfg.mg;
   d.addFront=cfg.armorFrontMm||0;
   d.addSkirt=cfg.armorSkirtMm||0;
   d.addTurret=cfg.armorTurretMm||0;
@@ -6228,11 +6298,13 @@ function configStats(vehKey,cfg){
   return {weight:weight,hp:hp,pw:pw,
     maxSpeedKmh:kmh,maxSpeed:kmh/3.6,accel:accel,
     accelTime:(kmh/3.6)/accel,
-    turnRateDeg:clamp(45*Math.pow(pw/11.49,0.25),30,90),
+    turnRateDeg:clamp(45*Math.pow(pw/11.49,0.25),30,90)*
+      (dst.turnPenalty||1),
     armorWeight:dst.armorWeight,
     hullArmorWeight:dst.hullArmorWeight,
     turretArmorWeight:dst.turretArmorWeight,
     structureWeight:dst.fixed.structure,
+    gun:configGunData(vehKey,cfg),
     breakdown:weightBreakdownText(dst)};
 }
 function fmtWeight(w){return (Math.round(w*100)/100).toFixed(2).replace(/0$/,"")+"t";}
@@ -11467,7 +11539,7 @@ function addMgMountMeshes(model,design,L,hullTop,bodyW){
   if(!mounts.length)return;
   if(!model.attachMeshes)model.attachMeshes=[];
   var mantType=mantletOf(design);
-  var mantW=(0.55+(design.caliber||57)*0.0042)*mantType.wCoef;
+  var mantW=(0.55+(design.caliber||design.gunCaliber||57)*0.0042)*mantType.wCoef;
   mounts.forEach(function(def,i){
     var grp=mgMountMesh(def);
     var mount=attachMountOf(def);
@@ -12515,6 +12587,42 @@ function runDifficultyTests(){
       configStats("chiha",standardConfig("chiha")).weight+0.4,
     "副砲塔x"+attachCfg.subTurrets[0].x+"・総重量"+
     configStats("chiha",attachCfg).weight.toFixed(2)+"t");
+  /* 戦車A・Bの主砲改造＋装飾：口径・超短砲身・防盾・装甲パーツ・
+     機銃・リベット・副砲塔が保存JSON往復で残り、重量・貫通・判定面に
+     反映され、リセット（標準構成）で元に戻る */
+  var gunCfg=sanitizeConfig("chiha",Object.assign(standardConfig("chiha"),{
+    gunCaliber:75,gunBarrel:15,mantletType:"wide",
+    armorParts:[{shape:"plate",t:30,size:1,tilt:0,mount:"hull",
+      x:0,y:1,z:2.8,ry:0,baseFace:"hull_front_upper"}],
+    mgMounts:[{kind:"coax",mount:"turret",tilt:0,size:1}],
+    detailParts:[{type:"rivetRow",pos:"turretLeft",size:1,
+      color:"#9aa0a4",mount:"turret"}],
+    subTurrets:[{pos:"frontLeft",gun:"mg",armor:20}]}));
+  var gunRound=sanitizeConfig("chiha",JSON.parse(JSON.stringify(gunCfg)));
+  var gunData=configGunData("chiha",gunRound);
+  var gunFaces=configFaces("chiha",gunRound);
+  var stdGun=configGunData("chiha",standardConfig("chiha"));
+  var gunCfgB=sanitizeConfig("stuart",Object.assign(standardConfig("stuart"),{
+    gunCaliber:57,gunBarrel:15,mantletType:"round"}));
+  chk("戦車A・B主砲改造：口径・L/15・防盾・装飾が保存・重量・貫通・判定に反映、リセットで標準",
+    gunRound.gunCaliber===75&&gunRound.gunBarrel===15&&
+    gunRound.mantletType==="wide"&&gunRound.armorParts.length===1&&
+    gunRound.mgMounts.length===1&&gunRound.detailParts[0].type==="rivetRow"&&
+    gunData.caliber===75&&gunData.barrel===15&&
+    Math.abs(gunData.pen100-115*0.66)<0.1&&gunData.reload===4.0&&
+    gunData.lenScale<0.6&&
+    faceInList(gunFaces,"armorpart0").t===80&&
+    faceInList(gunFaces,"turret_mantlet").label.indexOf("ワイド")>=0&&
+    configStats("chiha",gunRound).weight>
+      configStats("chiha",standardConfig("chiha")).weight+0.5&&
+    stdGun.caliber===47&&stdGun.pen100===70&&!stdGun.customized&&
+    standardConfig("chiha").armorParts.length===0&&
+    standardConfig("chiha").mgMounts.length===0&&
+    configGunData("stuart",gunCfgB).caliber===57&&
+    configGunData("stuart",standardConfig("stuart")).pen100===56,
+    "戦車A "+gunData.name+" 貫通"+gunData.pen100.toFixed(1)+"mm・総重量"+
+    configStats("chiha",gunRound).weight.toFixed(2)+"t（標準"+
+    configStats("chiha",standardConfig("chiha")).weight.toFixed(2)+"t）");
   /* 向き（rot）の保持：定位置・自由座標・副砲塔とも保存JSON往復で残り、
      -15°は345°へ正規化、0°は省略される */
   var rotCfg=sanitizeConfig("chiha",Object.assign(standardConfig("chiha"),{
@@ -12635,14 +12743,21 @@ if(window.console)console.info(
   "（やさしい3対3・HP150／ふつう5対5／むずかしい7対7・自車の重さで敵クラスが変わる編成・200mで向き合う開始配置 など）");
 function configDisplayName(vehKey,cfg){
   cfg=sanitizeConfig(vehKey,cfg);
+  var gun=configGunData(vehKey,cfg);
+  var gunText=gun.caliber+"mm砲 L/"+gun.barrel+
+    (gun.mantletType!=="standard"
+      ?"・防盾"+DESIGN_MANTLETS[gun.mantletType].label:"");
   if(vehKey==="stuart")
     return cfg.turret==="stuart_turret_m3"
-      ?{name:"戦車B（旧型砲塔）",short:"戦車B",sub:"戦車B砲塔（旧型・キューポラ付き）・37mm砲"}
-      :{name:"戦車B",short:"戦車B",sub:"戦車B標準砲塔・37mm砲"};
+      ?{name:"戦車B（旧型砲塔）",short:"戦車B",
+        sub:"戦車B砲塔（旧型・キューポラ付き）・"+gunText}
+      :{name:"戦車B",short:"戦車B",sub:"戦車B標準砲塔・"+gunText};
   var heavy=cfg.armorFront&&cfg.armorSkirt&&cfg.armorTurret;
   return heavy
-    ?{name:"戦車A（重装）",short:"戦車A",sub:"大型砲塔47mm・240馬力・追加装甲3種"}
-    :{name:"戦車A",short:"戦車A",sub:"大型砲塔47mm・240馬力"};
+    ?{name:"戦車A（重装）",short:"戦車A",
+      sub:"大型砲塔・"+gunText+"・"+cfg.engineHp+"馬力・追加装甲3種"}
+    :{name:"戦車A",short:"戦車A",
+      sub:"大型砲塔・"+gunText+"・"+cfg.engineHp+"馬力"};
 }
 function configHeight(vehKey,cfg){
   cfg=sanitizeConfig(vehKey,cfg);
@@ -13527,11 +13642,11 @@ function buildGunParts(R,gunPivot,veh,module,gun){
 }
 
 /* ---------- 砲塔モジュール ---------- */
-function buildTurretModule(R,body,module){
+function buildTurretModule(R,body,module,cfg){
   var veh=R.veh,isChiha=veh.key==="chiha";
   var isShinhoto=module.style==="chihaShinhoto";
   var isM3=module.style==="stuartRiveted";
-  var gun=GUN_MODULES[module.gunId];
+  var gun=configGunData(veh.key,cfg||{turret:module.id});
   var turMat=veh.colTurret;
   var tW=module.turretW,tL=module.turretL,tH=module.turretH;
   /* 車体側インターフェース：リング位置は車種固定 */
@@ -15103,7 +15218,7 @@ function attachGLBModel(model,veh,cfg,body,turretGroup,gunPivot){
     if(cfg.armorSkirt)addBodyNode("skirts_chiha",true);
     if(cfg.armorTurret)
       addTurretNode(shin?"turret_plate_shinhoto":"turret_plate_57",true);
-    attachGLBGun(tpl,shin?"gun_47":"gun_57",paintMat,solidMat,gunPivot,procTurretPos,model);
+    attachGLBGun(tpl,shin?"gun_47":"gun_57",paintMat,solidMat,gunPivot,procTurretPos,model,veh.key,cfg);
   }else{
     addBodyNode("hull_stuart",true);
     addBodyNode("gear_frame_stuart",true);
@@ -15120,7 +15235,7 @@ function attachGLBModel(model,veh,cfg,body,turretGroup,gunPivot){
     if(cfg.sandShield)model.equipNodes.sandShield=addBodyNode("sand_shields",false);
     if(cfg.aaMg)model.equipNodes.aaMg=addTurretNode("aa_mg",false);
     if(cfg.spareTrack)model.equipNodes.spareTrack=addBodyNode("spare_tracks",false);
-    attachGLBGun(tpl,m3?"gun_37_m3":"gun_37_m3a1",paintMat,solidMat,gunPivot,procTurretPos,model);
+    attachGLBGun(tpl,m3?"gun_37_m3":"gun_37_m3a1",paintMat,solidMat,gunPivot,procTurretPos,model,veh.key,cfg);
   }
   /* 判定プロキシを隠す（面色／ヒートマップ／ハイライトで重ね表示）。
      装甲プロキシは材質非表示にしてレイキャスト判定を残す */
@@ -15134,9 +15249,16 @@ function attachGLBModel(model,veh,cfg,body,turretGroup,gunPivot){
   model.glbAttached=true;
   return true;
 }
-function attachGLBGun(tpl,name,paintMat,solidMat,gunPivot,procTurretPos,model){
+function attachGLBGun(tpl,name,paintMat,solidMat,gunPivot,procTurretPos,model,vehKey,cfg){
   var n=tpl[name];if(!n)return;
   var grp=glbNodeMeshes(n,paintMat,solidMat,true);
+  /* 主砲の改造を見た目にも反映：口径・防盾で幅と高さ、砲身長で長さを
+     伸縮する（戦車Aはジオメトリの長さがZ軸、戦車BはY軸） */
+  var gunCfg=configGunData(vehKey,cfg);
+  if(vehKey==="chiha")
+    grp.scale.set(gunCfg.mantletScaleX,gunCfg.mantletScaleY,gunCfg.lenScale);
+  else
+    grp.scale.set(gunCfg.mantletScaleX,gunCfg.lenScale,gunCfg.mantletScaleY);
   /* 砲ノード自体の回転を必ず適用する。戦車Bの砲（gun_37_m3a1/m3）は
      ジオメトリが-Y方向に伸び、ノード回転（X軸+90°）で前方へ倒す作り。
      回転を捨てると砲身が真下を向いて車体内部に隠れてしまう
@@ -15159,7 +15281,7 @@ function attachGLBGun(tpl,name,paintMat,solidMat,gunPivot,procTurretPos,model){
       if(corner.z>tip)tip=corner.z;
     }
   });
-  if(model.muzzle)model.muzzle.position.set(0,0,tip);
+  if(model.muzzle)model.muzzle.position.set(0,0,tip*gunCfg.lenScale);
 }
 /* 転輪回転＋履帯スクロール（左右で速度差あり） */
 function updateTankVisual(t,dt){
@@ -15249,7 +15371,7 @@ function buildTank(veh,isPlayer,turretModuleId,opts){
   var R=newRegistry(eff,isPlayer,marking);
   R.hullModule=hullModule;R.turretModule=module;
   buildHull(R,body);
-  var tur=buildTurretModule(R,body,module);
+  var tur=buildTurretModule(R,body,module,cfg);
   flushRegistry(R);
   /* HPバー（敵のみ） */
   var hpBg=null,hpFg=null;
@@ -15272,7 +15394,8 @@ function buildTank(veh,isPlayer,turretModuleId,opts){
     faceList:configFaces(veh.key,cfg),config:cfg,
     previewKind:opts.previewKind||null,sandShield:!!cfg.sandShield,
     wheels:[],equipNodes:{},glbAttached:false,
-    hullModuleId:hullModule.id,turretModuleId:module.id,gunModuleId:module.gunId};
+    hullModuleId:hullModule.id,turretModuleId:module.id,
+    gunModuleId:configGunData(veh.key,cfg).id};
   /* サンドシールドは equipment パーツ（構成でON/OFF、標準はOFF） */
   if(R.parts.sand_shield)R.parts.sand_shield.group.visible=!!cfg.sandShield;
   /* Blender製GLBの見た目を装着（判定プロキシは隠れる） */
@@ -15281,6 +15404,8 @@ function buildTank(veh,isPlayer,turretModuleId,opts){
   if(armorViewMode!==0)applyArmorViewModel(model,isPlayer);
   applyDeco(model,cfg.deco,configDisplayName(veh.key,cfg).short,cfg.detailParts);
   addSubTurretMeshes(model,cfg);
+  addArmorPartMeshes(model,cfg);
+  addMgMountMeshes(model,cfg,eff.L,veh.hullTop,eff.W*0.72);
   return model;
 }
 
@@ -15344,8 +15469,8 @@ function applyTankConfig(t,vehKey,cfg){
   t.engineId=cfg.engine;
   t.marking=cfg.marking;
   t.sandShield=cfg.sandShield;
-  t.gunModuleId=TURRET_MODULES[cfg.turret].gunId;
-  t.gunData=GUN_MODULES[t.gunModuleId];
+  t.gunData=configGunData(vehKey,cfg);
+  t.gunModuleId=t.gunData.id;
   /* 追加装甲込みの判定面と、重量（PW）由来の性能 */
   t.faceOverrides=configFaces(vehKey,cfg);
   var stats=configStats(vehKey,cfg);
@@ -15825,13 +15950,13 @@ function makeTank(vehKey,isPlayer,x,z,yaw,enemyCfg,enhanced,team){
   t.subState=sanitizeSubTurrets(vehKey==="custom"
     ?(t.design&&t.design.subTurrets):(t.config&&t.config.subTurrets))
     .map(function(def){return {def:def,cool:rand(0.2,0.8)};});
-  /* 機銃（同軸・固定、複数可）の状態。設計モードの自作戦車だけ */
-  t.mgState=[];
-  if(vehKey==="custom"&&t.design){
-    t.mgState=sanitizeMgMounts(t.design.mgMounts,t.design.mg)
-      .map(function(def,i){
-        return {kind:def.kind,def:def,index:i,cool:rand(0.2,0.6)};});
-  }
+  /* 機銃（同軸・固定、複数可）の状態。自作戦車と戦車A・Bの改造構成 */
+  t.mgState=sanitizeMgMounts(
+    vehKey==="custom"?(t.design&&t.design.mgMounts)
+      :(t.config&&t.config.mgMounts),
+    vehKey==="custom"?(t.design&&t.design.mg):(t.config&&t.config.mg))
+    .map(function(def,i){
+      return {kind:def.kind,def:def,index:i,cool:rand(0.2,0.6)};});
   /* 弾薬：自車・味方は出撃前に選んだ配分、敵はバランス配分（同じ上限ルール） */
   initTankAmmo(t);
   if(t.enhanced==="frontPlate")t.displayName="戦車B（前面追加板）";
@@ -16151,6 +16276,17 @@ function replaceModel(t,vehKey,cfgOverride){
     t.enemyConfig=vehKey==="custom"?cfg:cfg;t.enhanced=null;
   }
   applyTankConfig(t,vehKey,cfg);
+  /* 副砲塔・機銃・煙幕の状態も構成に合わせる（煙幕の残りは上限で頭打ち） */
+  var attachSrc=vehKey==="custom"?t.design:t.config;
+  t.subState=sanitizeSubTurrets(attachSrc&&attachSrc.subTurrets)
+    .map(function(def){return {def:def,cool:0.3};});
+  t.mgState=sanitizeMgMounts(attachSrc&&attachSrc.mgMounts,
+    attachSrc&&attachSrc.mg).map(function(def,i){
+      return {kind:def.kind,def:def,index:i,cool:0.3};});
+  var smokeCfg2=sanitizeSmoke(attachSrc&&attachSrc.smoke);
+  t.smokeOn=smokeCfg2.on;t.smokeMax=smokeCfg2.ammo;
+  t.smokeAmmo=Math.min(t.smokeAmmo==null?smokeCfg2.ammo:t.smokeAmmo,
+    smokeCfg2.ammo);
   if(t.enhanced==="frontPlate")t.displayName="戦車B（前面追加板）";
   var wasAmmoUnlimited=!!t.ammoUnlimited;
   initTankAmmo(t);
@@ -22735,8 +22871,7 @@ function finalDiffTextHist(vehKey,draft,trial){
   var a=configStats(vehKey,draft),b=configStats(vehKey,trial);
   var fa=configFaces(vehKey,draft),fb=configFaces(vehKey,trial);
   function eff(faces,id){var f=faceInList(faces,id);return f?effArmor(f):0;}
-  var gunA=GUN_MODULES[TURRET_MODULES[draft.turret].gunId],
-      gunB=GUN_MODULES[TURRET_MODULES[trial.turret].gunId];
+  var gunA=configGunData(vehKey,draft),gunB=configGunData(vehKey,trial);
   var penA=penAtDistance(gunA.shells[0],100),penB=penAtDistance(gunB.shells[0],100);
   function fmt(v,unit,digits){
     var r=Math.round(v*Math.pow(10,digits))/Math.pow(10,digits);
@@ -22766,8 +22901,8 @@ function finalPlainTextHist(vehKey,slot,draft,trial){
   var a=configStats(vehKey,draft),b=configStats(vehKey,trial);
   var fa=configFaces(vehKey,draft),fb=configFaces(vehKey,trial);
   function eff(faces,id){var f=faceInList(faces,id);return f?effArmor(f):0;}
-  var penA=penAtDistance(GUN_MODULES[TURRET_MODULES[draft.turret].gunId].shells[0],100);
-  var penB=penAtDistance(GUN_MODULES[TURRET_MODULES[trial.turret].gunId].shells[0],100);
+  var penA=penAtDistance(configGunData(vehKey,draft).shells[0],100);
+  var penB=penAtDistance(configGunData(vehKey,trial).shells[0],100);
   var phrases=[];
   if(penB-penA>=1)phrases.push("貫通が強くなる");
   else if(penA-penB>=1)phrases.push("貫通が弱くなる");
@@ -22813,7 +22948,8 @@ function finalCandidatesHist(vehKey,slot,draft){
   }else if(slot==="turret"){
     Object.keys(TURRET_MODULES).forEach(function(k){
       var m=TURRET_MODULES[k];if(m.vehicle!==vehKey)return;
-      var gun=GUN_MODULES[m.gunId];
+      var trialG=cloneCfg(draft);trialG.turret=m.id;
+      var gun=configGunData(vehKey,trialG);
       var fr=faceInList(m.faces,"turret_front"),ma=faceInList(m.faces,"turret_mantlet"),
           sd=faceInList(m.faces,"turret_left"),rr=faceInList(m.faces,"turret_rear");
       var trial=cloneCfg(draft);trial.turret=m.id;
@@ -22907,7 +23043,7 @@ function armorSummaryText(vehKey,cfg){
   return "装甲 前面上"+up.t+"（実効"+effArmor(up).toFixed(1)+"）"+
     (step?"・段差"+step.t+"（実効"+effArmor(step).toFixed(1)+"）":"")+
     "・下"+lo.t+"（実効"+effArmor(lo).toFixed(1)+"）・側面"+sd.t+
-    "・砲塔前面"+tf.t+"・防盾"+ma.t+"mm";
+    "・砲塔前面"+Math.round(tf.t)+"・防盾"+Math.round(ma.t)+"mm";
 }
 function statsSummaryText(vehKey,cfg){
   var st=configStats(vehKey,cfg);
@@ -22920,8 +23056,8 @@ function finalStatsBarHistHTML(vehKey,draft){
   var st=configStats(vehKey,draft),base=configStats(vehKey,playerConfig[vehKey]);
   var faces=configFaces(vehKey,draft);
   var up=faceInList(faces,"hull_front_upper"),lo=faceInList(faces,"hull_front_lower");
-  var gun=GUN_MODULES[TURRET_MODULES[draft.turret].gunId];
-  var baseGun=GUN_MODULES[TURRET_MODULES[playerConfig[vehKey].turret].gunId];
+  var gun=configGunData(vehKey,draft);
+  var baseGun=configGunData(vehKey,playerConfig[vehKey]);
   function arrow(v,unit,digits,goodWhenUp){
     var r=Math.round(v*Math.pow(10,digits))/Math.pow(10,digits);
     if(Math.abs(r)<Math.pow(10,-digits)/2)return "";
@@ -22942,8 +23078,10 @@ function finalStatsBarHistHTML(vehKey,draft){
    候補カード・差分表示は旧ガレージの操作感をそのまま引き継ぐ。 */
 /* 装飾は最後の設定：形・装甲・武装・装備が決まってから、
    最後に塗装→装飾→細部パーツ→副砲塔の順で付ける */
-var FINAL_SLOTS_HIST=[["hull","車体"],["turret","砲塔・砲"],["engine","エンジン"],
+var FINAL_SLOTS_HIST=[["hull","車体"],["turret","砲塔"],["gun","主砲"],
+  ["engine","エンジン"],
   ["armor","追加装甲"],["equipment","装備"],["smoke","煙幕"],
+  ["armorPart","装甲パーツ"],["mg","機銃"],
   ["marking","塗装"],["deco","装飾"],["detail","細部パーツ"],["sub","副砲塔"]];
 var FINAL_SLOTS_CUSTOM=[["armor","追加装甲"],["engine","エンジン"],
   ["equipment","装備"],["smoke","煙幕"],["armorPart","装甲パーツ"],
@@ -23053,7 +23191,7 @@ function finalSlotRowHtml(slots){
   /* 基本（車体・砲塔・エンジン。自作は追加装甲・エンジン）と
      カスタム（装備・塗装・装飾など）に分けて、最初に触る場所を絞る */
   var hasHull=slots.some(function(sl){return sl[0]==="hull";});
-  var basicIds=hasHull?["hull","turret","engine"]:["armor","engine"];
+  var basicIds=hasHull?["hull","turret","gun","engine"]:["armor","engine"];
   function groupHtml(title,list){
     if(!list.length)return "";
     return "<div class='finalGroup'><div class='finalGroupHead'>"+title+"</div>"+
@@ -23220,14 +23358,12 @@ function attachPaletteHtml(){
   });
   html+="<button class='attachChip sub' data-attach-palette='sub:mg'>副砲塔（機銃）</button>"+
     "<button class='attachChip sub' data-attach-palette='sub:cannon20'>副砲塔（機関砲20mm）</button>";
-  if(designState.kind!=="hist"){
-    Object.keys(ARMOR_PART_SHAPES).forEach(function(k){
-      html+="<button class='attachChip sub' data-attach-palette='armor:"+k+
-        "'>装甲パーツ（"+ARMOR_PART_SHAPES[k].name+"）</button>";
-    });
-    html+="<button class='attachChip sub' data-attach-palette='mg:coax'>機銃（同軸）</button>"+
-      "<button class='attachChip sub' data-attach-palette='mg:fixed'>機銃（固定）</button>";
-  }
+  Object.keys(ARMOR_PART_SHAPES).forEach(function(k){
+    html+="<button class='attachChip sub' data-attach-palette='armor:"+k+
+      "'>装甲パーツ（"+ARMOR_PART_SHAPES[k].name+"）</button>";
+  });
+  html+="<button class='attachChip sub' data-attach-palette='mg:coax'>機銃（同軸）</button>"+
+    "<button class='attachChip sub' data-attach-palette='mg:fixed'>機銃（固定）</button>";
   html+="</div>";
   var sel=designState.attachSel;
   if(sel){
@@ -23679,7 +23815,9 @@ function detailPanelHtml(){
    片側だけ厚くする非対称配置も自由（止めない） */
 function armorPartPanelHtml(d){
   var parts=sanitizeArmorParts(d.armorParts);
-  var st=designStats(d);
+  var st={faces:designState.kind==="hist"
+    ?configFaces(designState.histVeh,histDraft())
+    :designStats(d).faces};
   var html=attachPaletteHtml();
   html+="<div class='designSectionDesc'>板・箱・楔形・丸型の立体を"+
     "車体や砲塔に貼れる。貼った部分は<b>パーツの厚さ＋下の装甲</b>で"+
@@ -23815,26 +23953,74 @@ function setCurrentDeco(deco){
   $("designPanel").scrollTop=sc;
   rebuildDesignPreview();
 }
+/* 戦車A・Bの主砲パネル：口径・砲身長（超短砲身L/15含む）・防盾の形。
+   ③武装と④最終調整の「主砲」で共通。重量・貫通・装填・搭載弾数は
+   その場で再計算され、保存すると出撃に反映される */
+function histGunPanelHtml(vehKey,draft){
+  var gun=configGunData(vehKey,draft);
+  var st=configStats(vehKey,draft);
+  var def=histGunDefault(vehKey);
+  var faces=configFaces(vehKey,draft);
+  var ma=faceInList(faces,"turret_mantlet");
+  function seg(field,options,cur){
+    return "<div class='segRow'>"+options.map(function(o){
+      return "<button class='segBtn"+(String(cur)===String(o[0])?" sel":"")+
+        "' data-hist-gun='"+field+":"+o[0]+"'>"+o[1]+"</button>";
+    }).join("")+"</div>";
+  }
+  var html="<div class='designSectionDesc'>主砲を改造できる。"+
+    "口径が大きいほど貫通とダメージが上がるが、重く、装填も遅くなる。"+
+    "超短砲身L/15は貫通が下がる代わりに軽い。見た目の砲身も変わる。</div>";
+  html+=paramRow("histCaliber","主砲の口径",
+    "標準は"+def.caliber+"mm。大きいほど強い。重くなり、撃つ間隔も長くなる",
+    seg("gunCaliber",Object.keys(DESIGN_GUNS).map(function(k){
+      return [k,k+"mm"];} ),draft.gunCaliber),false);
+  html+=paramRow("histBarrel","砲身の長さ",
+    "標準の長さはL/"+def.barrel+"相当。長いほど貫通力と初速が上がる",
+    seg("gunBarrel",Object.keys(DESIGN_BARRELS).map(function(k){
+      return [k,DESIGN_BARRELS[k].label];}),draft.gunBarrel),false);
+  var mant=DESIGN_MANTLETS[draft.mantletType];
+  html+=paramRow("histMantlet","防盾の形",
+    mant.desc+"。いまの防盾：厚さ"+Math.round(ma.t)+"mm・強さ約"+
+    effArmor(ma).toFixed(0)+"mm",
+    seg("mantletType",Object.keys(DESIGN_MANTLETS).map(function(k){
+      return [k,DESIGN_MANTLETS[k].label];}),draft.mantletType),false);
+  html+="<details class='specFold' open><summary>いまの砲："+gun.name+
+    "・貫通"+fmtPen(gun.pen100)+"mm@100m・装填"+gun.reload.toFixed(1)+
+    "秒・重さ"+fmtWeight(st.weight)+"・最高"+st.maxSpeedKmh.toFixed(1)+
+    "km/h</summary><div class='specBody'>"+shellStatusText(gun)+
+    "<br>搭載弾数上限"+caliberAmmoCap(gun.caliber)+
+    "発（口径で決まる）。決まったら「適用して保存」で出撃に反映される。</div></details>";
+  if(gun.customized)
+    html+="<button class='designResetBtn' data-hist-gun-reset='1'>"+
+      "主砲を標準に戻す（標準の"+def.caliber+"mm砲・防盾標準）</button>";
+  return html;
+}
 function renderHistFinal(){
   var vehKey=designState.histVeh,draft=histDraft();
   if(FINAL_SLOTS_HIST.every(function(sl){return sl[0]!==designState.finalSlot;}))
     designState.finalSlot="armor";
   var slot=designState.finalSlot;
-  var slotPlain={hull:"車体（土台）を変える",turret:"砲塔と砲を変える",
+  var slotPlain={hull:"車体（土台）を変える",turret:"砲塔を変える",
+    gun:"主砲の口径・砲身長・防盾を変える",
     engine:"エンジンで速さを変える",armor:"追加装甲で硬くする",
-    marking:"塗装で見た目を変える",equipment:"装備を付ける／外す",deco:"装飾で自分らしくする",sub:"副砲塔を付ける",smoke:"煙幕ランチャーを選ぶ",detail:"細部パーツを付ける（装甲に影響なし）"};
+    marking:"塗装で見た目を変える",equipment:"装備を付ける／外す",deco:"装飾で自分らしくする",sub:"副砲塔を付ける",smoke:"煙幕ランチャーを選ぶ",detail:"細部パーツを付ける（リベット含む・装甲に影響なし）",armorPart:"立体の装甲パーツを貼る（判定に効く）",mg:"機銃を好きな場所に付ける"};
   var html="<div class='designSectionDesc'>戦車A・Bの最終調整。"+
-    "戦車A・Bを選んで、変えたい場所の候補をタップ。"+
-    "塗装・装飾・細部パーツ・副砲塔は最後の設定（右のほう）だよ。決まったら保存。</div>";
+    "戦車A・Bを選んで、変えたい場所をタップ。主砲の改造も、"+
+    "機銃・装甲パーツ・リベット・細部パーツ・副砲塔の装飾も付けられる。"+
+    "決まったら保存。元の姿に戻すなら下の「リセット」。</div>";
   html+=histVehRowHtml();
   html+=finalSlotRowHtml(FINAL_SLOTS_HIST);
   html+="<div class='designSectionDesc' style='margin-top:7px'>"+
     slotPlain[slot]+"：候補をタップするとその場でプレビューに反映される</div>";
   if(slot==="engine")html+=engineStepperHtml(draft.engineHp);
   var applied=playerConfig[vehKey];
-  if(slot==="deco")html+=decoPanelHtml(draft.deco);
+  if(slot==="gun")html+=histGunPanelHtml(vehKey,draft);
+  else if(slot==="deco")html+=decoPanelHtml(draft.deco);
   else if(slot==="detail")html+=detailPanelHtml();
   else if(slot==="sub")html+=subTurretPanelHtml(draft);
+  else if(slot==="armorPart")html+=armorPartPanelHtml(draft);
+  else if(slot==="mg")html+=mgPanelHtml(draft);
   else if(slot==="smoke")html+=smokePanelHtml(draft.smoke);
   else html+=finalCardsHtml(finalCandidatesHist(vehKey,slot,draft),slot,function(c){
     if(c.toggle)return !!applied[c.id]===!!draft[c.id]&&!!draft[c.id];
@@ -23866,7 +24052,7 @@ function renderHistContent(){
   var vehKey=designState.histVeh,draft=histDraft();
   var dn=configDisplayName(vehKey,draft);
   var st=configStats(vehKey,draft);
-  var gun=GUN_MODULES[TURRET_MODULES[draft.turret].gunId];
+  var gun=configGunData(vehKey,draft);
   var guide=designState.tab==="preset"?"①戦車A・Bを選ぶ"
     :designState.tab==="armor"?"②装甲厚：追加装甲で硬くできる（候補をタップ）"
     :designState.tab==="weapon"?"③武装：砲塔・砲とエンジンをその場で変えられる"
@@ -23915,7 +24101,7 @@ function renderHistContent(){
     html+=finalSaveResetHtml();
   }else if(designState.tab==="preset"){
     html+="<div class='designSectionDesc'>戦車A・Bを選んでね。"+
-      "装甲は②、砲塔・砲とエンジンは③でその場で変えられる。</div>";
+      "装甲は②、主砲の改造とエンジンは③、装飾は④で変えられる。</div>";
     html+=histVehRowHtml();
     html+=specFold(designEscName(dn.name)+"・重さ"+fmtWeight(st.weight)+
       "・最高"+st.maxSpeedKmh.toFixed(1)+"km/h",
@@ -23923,8 +24109,8 @@ function renderHistContent(){
     html+="<button class='designWideBtn' data-design-action='gotoCustom'>"+
       "自作戦車の設計へ切り替える</button>";
   }else if(designState.tab==="structure"){
-    html+="<div class='designSectionDesc'>戦車A・Bは形が決まっている。"+
-      "硬さは②装甲厚、砲とエンジンは③武装で変えてね。</div>";
+    html+="<div class='designSectionDesc'>戦車A・Bは車体・砲塔の形が決まっている。"+
+      "硬さは②装甲厚、主砲とエンジンは③武装、装飾は④で変えてね。</div>";
     html+=histVehRowHtml();
   }else if(designState.tab==="armor"){
     html+=specFold("いまの装甲：正面 上"+
@@ -23938,10 +24124,12 @@ function renderHistContent(){
     html+=finalSaveResetHtml();
 }else if(designState.tab==="weapon"){
     html+=specFold("いまの砲塔・砲："+TURRET_MODULES[draft.turret].name+
-      "／"+gun.caliber+"mm砲・貫通"+
+      "／"+gun.name+"・貫通"+
       fmtPen(penAtDistance(gun.shells[0],100))+"mm@100m",
       gun.name+"："+shellStatusText(gun));
-    html+="<div class='designSectionTitle'>砲塔・砲を選ぶ</div>";
+    html+="<div class='designSectionTitle'>主砲を改造する</div>";
+    html+=histGunPanelHtml(vehKey,draft);
+    html+="<div class='designSectionTitle'>砲塔を選ぶ</div>";
     html+=finalCardsHtml(finalCandidatesHist(vehKey,"turret",draft),
       "turret",appliedOf("turret"));
     html+="<div class='designSectionTitle'>エンジンを選ぶ</div>";
@@ -24464,7 +24652,7 @@ function renderDesignStats(){
     confirmBox.querySelector(".ct").textContent=hist
       ?"標準構成にリセットする？":"土台の最初にリセットする？";
     confirmBox.querySelector(".cs").textContent=hist
-      ?"追加装甲なし・標準の砲塔とエンジンと塗装に戻るよ。「一つ戻る」で戻せるし、保存するまでは適用中の構成は変わらない。"
+      ?"主砲・防盾・追加装甲・装飾（機銃・装甲パーツ・細部・副砲塔）も外れて、元の戦車A・Bの標準構成に戻るよ。「一つ戻る」で戻せるし、保存するまでは適用中の構成は変わらない。"
       :"形も武装も、選んだ土台の最初の状態に戻るよ。保存した戦車は消えない。";
   }
   $("designMenuDot").classList.toggle("hidden",undoLen===0);
@@ -27566,11 +27754,13 @@ function activateDesignSelect(btn){
    ドラッグで回転・拡大縮小できる。座標は砲塔が正面のときの
    車体ローカルmで保存データに入る（副砲塔は判定面・重量も従来通り）。 */
 function currentArmorParts(){
-  return designState.kind==="hist"?[]
+  return designState.kind==="hist"
+    ?sanitizeArmorParts(histDraft().armorParts)
     :sanitizeArmorParts(designState.current.armorParts);
 }
 function currentMgMounts(){
-  return designState.kind==="hist"?[]
+  return designState.kind==="hist"
+    ?sanitizeMgMounts(histDraft().mgMounts,histDraft().mg)
     :sanitizeMgMounts(designState.current.mgMounts,
       designState.current.mg);
 }
@@ -27594,14 +27784,25 @@ function currentSubTurrets(){
 }
 function writeAttachData(kind,arr){
   if(kind==="armor"){
-    if(designState.kind!=="hist"){
-      designState.current.armorParts=sanitizeArmorParts(arr);
+    arr=sanitizeArmorParts(arr);
+    if(designState.kind==="hist"){
+      var draftA=histDraft();draftA.armorParts=arr;
+      designState.histDrafts[designState.histVeh]=
+        sanitizeConfig(designState.histVeh,draftA);
+    }else{
+      designState.current.armorParts=arr;
       saveDesignState();
     }
   }else if(kind==="mg"){
-    if(designState.kind!=="hist"){
-      designState.current.mgMounts=sanitizeMgMounts(arr);
-      designState.current.mg=mgLegacyOf(designState.current.mgMounts);
+    arr=sanitizeMgMounts(arr);
+    if(designState.kind==="hist"){
+      var draftM=histDraft();draftM.mgMounts=arr;
+      draftM.mg=mgLegacyOf(arr);
+      designState.histDrafts[designState.histVeh]=
+        sanitizeConfig(designState.histVeh,draftM);
+    }else{
+      designState.current.mgMounts=arr;
+      designState.current.mg=mgLegacyOf(arr);
       saveDesignState();
     }
   }else if(kind==="detail"){
@@ -27714,17 +27915,20 @@ function addAttachAt(kind,typeOrGun,surf){
     return true;
   }
   if(kind==="armor"){
-    if(designState.kind==="hist")return false;
     var parts2=currentArmorParts();
     if(parts2.length>=ARMOR_PART_MAX){
       designState.msg="装甲パーツは最大"+ARMOR_PART_MAX+"枚まで。";
       renderDesignContent();return false;
     }
-    var st2=designStats(designState.current);
+    var histDims=designState.kind==="hist"
+      ?{H:VEHICLES[designState.histVeh].hullTop,
+        L:HULL_MODULES[histDraft().hull].L}
+      :designStats(designState.current);
     var part2={shape:ARMOR_PART_SHAPES[typeOrGun]?typeOrGun:"plate",
       t:20,size:1,tilt:0,mount:"hull",
-      x:0,y:st2.H*0.72,z:st2.L/2,ry:0,
-      baseFace:designState.current.mode==="skel"
+      x:0,y:histDims.H*0.72,z:histDims.L/2,ry:0,
+      baseFace:(designState.kind!=="hist"&&
+        designState.current.mode==="skel")
         ?"skel_hull_front_upper":"hull_front_upper"};
     if(surf){
       var sp3=attachSnapPos("armor",surf);
@@ -27734,7 +27938,8 @@ function addAttachAt(kind,typeOrGun,surf){
          surf.faceId.indexOf("subturret")!==0)
         part2.baseFace=surf.faceId;
       else part2.baseFace=sp3.mount==="turret"
-        ?(designState.current.mode==="skel"
+        ?((designState.kind!=="hist"&&
+           designState.current.mode==="skel")
           ?"skel_turret_front_upper":"turret_front")
         :part2.baseFace;
     }
@@ -27750,7 +27955,6 @@ function addAttachAt(kind,typeOrGun,surf){
     return true;
   }
   if(kind==="mg"){
-    if(designState.kind==="hist")return false;
     var mounts=currentMgMounts();
     if(mounts.length>=MG_MOUNT_MAX){
       designState.msg="機銃は最大"+MG_MOUNT_MAX+"基まで。";
@@ -29276,7 +29480,7 @@ function flowTanks(){
   var list=["chiha","stuart"].map(function(vehKey){
     var cfg=sanitizeConfig(vehKey,playerConfig[vehKey]);
     var st=configStats(vehKey,cfg);
-    var gun=GUN_MODULES[TURRET_MODULES[cfg.turret].gunId];
+    var gun=configGunData(vehKey,cfg);
     var faces=configFaces(vehKey,cfg);
     var up=faceInList(faces,"hull_front_upper");
     var dn=configDisplayName(vehKey,cfg);
@@ -30345,6 +30549,33 @@ $("designContent").addEventListener("click",function(ev){
       deco.namePlate=true;
     }
     setCurrentDeco(deco);
+    return;
+  }
+  var histGunBtn=ev.target.closest("[data-hist-gun],[data-hist-gun-reset]");
+  if(histGunBtn&&designState.kind==="hist"){
+    var scG=$("designPanel").scrollTop;
+    pushHistUndo();
+    var draftG=histDraft();
+    if(histGunBtn.dataset.histGunReset){
+      var defG=histGunDefault(designState.histVeh);
+      draftG.gunCaliber=defG.caliber;draftG.gunBarrel=defG.barrel;
+      draftG.mantletType=defG.mantletType;
+      designState.msg="主砲を標準に戻した。良ければ「適用して保存」。"+
+        "間違えたら上の「一つ戻る」。";
+    }else{
+      var gp=histGunBtn.dataset.histGun.split(":");
+      draftG[gp[0]]=gp[0]==="mantletType"?gp[1]:+gp[1];
+      var gunNow=configGunData(designState.histVeh,draftG);
+      designState.msg="主砲が"+gunNow.name+"（防盾"+
+        DESIGN_MANTLETS[gunNow.mantletType].label+"）になった。貫通"+
+        fmtPen(gunNow.pen100)+"mm・装填"+gunNow.reload.toFixed(1)+
+        "秒。良ければ「適用して保存」。";
+    }
+    designState.histDrafts[designState.histVeh]=
+      sanitizeConfig(designState.histVeh,draftG);
+    renderDesignContent();
+    $("designPanel").scrollTop=scG;
+    rebuildDesignPreview();
     return;
   }
   var finalSlotBtn=ev.target.closest("[data-final-slot]");
@@ -31795,11 +32026,11 @@ function updateTitleCards(){
   ["chiha","stuart"].forEach(function(vehKey){
     var cfg=playerConfig[vehKey],veh=VEHICLES[vehKey];
     var hull=HULL_MODULES[cfg.hull],tur=TURRET_MODULES[cfg.turret];
-    var gun=GUN_MODULES[tur.gunId],dn=configDisplayName(vehKey,cfg);
+    var gun=configGunData(vehKey,cfg),dn=configDisplayName(vehKey,cfg);
     $(vehKey+"CardName").textContent=dn.name;
     $(vehKey+"CardRole").textContent=
       (vehKey==="chiha"?"硬い前面 ・ ":"速い・硬い ・ ")+
-      gun.caliber+"mm砲 ・ 全長"+hull.L.toFixed(2)+"×幅"+hull.W.toFixed(2)+
+      gun.caliber+"mm砲 L/"+gun.barrel+" ・ 全長"+hull.L.toFixed(2)+"×幅"+hull.W.toFixed(2)+
       "×高さ"+configHeight(vehKey,cfg).toFixed(2)+"m ・ "+MARKING_SCHEMES[cfg.marking].name;
     var faces=configFaces(vehKey,cfg);
     var up=faceInList(faces,"hull_front_upper"),
@@ -31898,9 +32129,9 @@ function sortieVehicleInfo(vehKey){
     return {name:designState.current.name,caliber:designState.current.caliber,
       cap:clamp(Math.round(st.ammo),3,80),volumeM3:st.volumeM3};
   }
-  var veh=VEHICLES[vehKey];
+  var gunCal=configGunData(vehKey,playerConfig[vehKey]).caliber;
   return {name:configDisplayName(vehKey,playerConfig[vehKey]).name,
-    caliber:veh.caliber,cap:caliberAmmoCap(veh.caliber)};
+    caliber:gunCal,cap:caliberAmmoCap(gunCal)};
 }
 function openAmmoPanel(vehKey,mode){
   var info=sortieVehicleInfo(vehKey);
@@ -33949,7 +34180,8 @@ function onlineVehiclePayload(){
     ?(design.name||"自作戦車")
     :VEHICLES[online.vehKey].short;
   var reloadMs=online.vehKey==="custom"?2500
-    :Math.round((VEHICLES[online.vehKey].reload||2.5)*1000);
+    :Math.round(configGunData(online.vehKey,
+        playerConfig[online.vehKey]).reload*1000);
   /* 部屋主のステージ選択を design.stage に載せて全員へ同期する
      （サーバーは design をそのまま中継する。戦車生成では無視される） */
   if(!online.resolvedStage)online.resolvedStage=resolveStageChoice(selectedStage);
