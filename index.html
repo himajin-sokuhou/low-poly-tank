@@ -4260,9 +4260,9 @@ var DEFENSE_CFG={
       dpsBase:6,dpsTank:7,attackRange:4.8,score:100,blastMul:0.7,
       buriedSpeed:6.6},
     /* 遠距離からロケットをまとめて撃つ。着弾前に赤い円の予告が出る。
-       装甲は薄く、近づけば機銃・主砲で倒せる */
-    rocket:{name:"多連装ロケット型",short:"ロケット型",hp:26,speed:5.2,
-      radius:2.0,armor:{front:6,side:5,rear:4,top:4},
+       装甲も耐久も低く、近づけば機銃7発（約2.5秒）で倒せる */
+    rocket:{name:"多連装ロケット型",short:"ロケット型",hp:8.4,speed:5.2,
+      radius:2.0,armor:{front:4,side:3,rear:3,top:2},
       dpsBase:0,dpsTank:0,attackRange:275,score:100,blastMul:1,
       caliber:122,salvo:7,salvoInterval:0.17,salvoReload:9.5,
       rocketBlast:23,rocketRadius:7.5,stopBaseDist:215},
@@ -19020,9 +19020,12 @@ function runDefenseTests(){
   var salvoEasy=defenseSalvoPlan("rocket","easy");
   var salvoNormal=defenseSalvoPlan("rocket","normal");
   var salvoHard=defenseSalvoPlan("rocket","hard");
+  var rocketMgHits=Math.ceil(DEFENSE_CFG.kinds.rocket.hp/
+    SUB_TURRET_GUNS.mg.damage);
   chk("多連装ロケット型：斉射"+salvoNormal.count+"発・飛行"+
     defenseRocketFlight("rocket",220).toFixed(1)+
-    "秒の着弾予告つき、装甲は機銃で抜ける",
+    "秒の着弾予告つき、装甲は機銃で抜けて機銃"+rocketMgHits+
+    "発で倒せる",
     salvoEasy.count<salvoNormal.count&&
     salvoNormal.count<salvoHard.count&&
     salvoHard.reload<salvoEasy.reload&&
@@ -19030,10 +19033,14 @@ function runDefenseTests(){
     defenseRocketFlight("gunship",90)>=1.6&&
     salvoNormal.radius>=7&&
     DEFENSE_CFG.kinds.rocket.armor.front<mgPen&&
-    DEFENSE_CFG.kinds.rocket.armor.side<mgPen,
+    DEFENSE_CFG.kinds.rocket.armor.side<mgPen&&
+    DEFENSE_CFG.kinds.rocket.armor.rear<mgPen&&
+    DEFENSE_CFG.kinds.rocket.armor.top<mgPen&&
+    rocketMgHits<=8,
     "斉射 やさしい"+salvoEasy.count+"発 ふつう"+salvoNormal.count+
     "発 むずかしい"+salvoHard.count+"発 前面"+
-    DEFENSE_CFG.kinds.rocket.armor.front+"mm");
+    DEFENSE_CFG.kinds.rocket.armor.front+"mm HP"+
+    DEFENSE_CFG.kinds.rocket.hp+" 機銃"+rocketMgHits+"発");
   var turretFaces=defenseFaces("turret");
   var turretFrontFace=turretFaces.filter(function(f){
     return f.id==="turret_front";})[0];
