@@ -201,17 +201,23 @@
   #btnSubFire small{display:block;font-size:10px;font-weight:700}
   #btnSubFire:active{filter:brightness(1.3)}
   #btnSubFire.cooling{opacity:.55}
-  /* 機銃パッド：主砲照準（画面ドラッグ）とは別のバーチャルパッド。
-     倒した方向へ機銃だけが首を振り、大きく倒すと射撃する */
+  /* 機銃・副砲塔パッド：主砲照準（画面ドラッグ）とは別のバーチャルパッド。
+     倒した方向へ選んだ武器だけが首を振り、大きく倒すと射撃する。
+     機銃と副砲塔の両方がある時はパッド下の切替ピルで選ぶ */
   #mgStick{right:128px;bottom:calc(var(--safeB) + 64px);width:104px;height:104px;border-radius:50%;background:rgba(46,32,10,.5);border:2px solid rgba(255,214,120,.85);transform-origin:100% 100%}
   #mgStickKnob{position:absolute;left:50%;top:50%;width:46px;height:46px;border-radius:50%;background:rgba(255,214,120,.3);border:2px solid rgba(255,214,120,.8);transform:translate(-50%,-50%);pointer-events:none}
   #mgStick .lab{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-size:11px;font-weight:800;color:#ffe2a8;text-shadow:0 1px 3px #000;pointer-events:none;line-height:1.25}
   #mgStick.on{background:rgba(120,74,16,.62);border-color:var(--amber)}
+  #padModeSwitch{position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);display:flex;border:2px solid rgba(255,214,120,.9);border-radius:999px;overflow:hidden;background:rgba(30,22,8,.88);z-index:21}
+  #padModeSwitch button{min-width:62px;min-height:44px;padding:4px 8px;border:0;background:transparent;color:#ffe2a8;font-size:14px;font-weight:800;font-family:inherit;cursor:pointer;touch-action:none;white-space:nowrap}
+  #padModeSwitch button.on{background:rgba(255,192,77,.96);color:#23180a}
   #mgCross{position:absolute;left:50%;top:50%;width:30px;height:30px;transform:translate(-50%,-50%);pointer-events:none;z-index:12}
   #mgCross:before{content:"";position:absolute;inset:6px;border:2px solid rgba(255,214,120,.95);border-radius:50%;box-shadow:0 0 5px rgba(0,0,0,.6)}
   #mgCross:after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;border-radius:50%;background:#ffe2a8;transform:translate(-50%,-50%)}
+  #mgCross.sub:before{border-color:rgba(255,140,80,.98)}
+  #mgCross.sub:after{background:#ffb080}
   @media (max-width:640px){#mgStick{right:96px;bottom:calc(var(--safeB) + 52px);width:92px;height:92px}}
-  @media (orientation:landscape) and (max-height:560px){#mgStick{right:192px;bottom:calc(var(--safeBand) + 6px);width:88px;height:88px}}
+  @media (orientation:landscape) and (max-height:560px){#mgStick{right:192px;bottom:calc(var(--safeBand) + 6px);width:88px;height:88px}#padModeSwitch{top:auto;bottom:calc(100% + 6px)}}
   .attachPalette{display:flex;flex-wrap:wrap;gap:7px;margin-top:6px}
   .attachChip{min-height:52px;padding:6px 10px;border:2px dashed var(--amber);border-radius:10px;background:rgba(255,179,64,.14);color:var(--ink);font-size:14.5px;font-weight:800;cursor:grab;font-family:inherit;touch-action:none;user-select:none;-webkit-user-select:none}
   .attachChip.sub{border-style:solid;background:rgba(255,140,50,.22)}
@@ -222,7 +228,7 @@
   .attachSelBar button.rot{min-width:52px;padding:6px 8px;border-color:var(--line);background:rgba(80,100,60,.92)}
   .attachSelBar .rotVal{min-width:64px;text-align:center;font-variant-numeric:tabular-nums}
   .attachSelBar .sizeVal{min-width:76px;text-align:center;font-variant-numeric:tabular-nums}
-  .attachPad{display:grid;grid-template-columns:repeat(3,46px);gap:4px;align-items:center}
+  .attachPad{display:grid;grid-template-columns:repeat(3,46px) 52px;gap:4px;align-items:center}
   .attachSelBar .attachPad button{min-height:44px;min-width:46px;padding:2px 0;font-size:14px;border-color:var(--line);background:rgba(80,100,60,.92);touch-action:none;user-select:none;-webkit-user-select:none}
   .attachSelBar .attachPad button:active{background:rgba(255,192,77,.95);color:#23180a}
   .attachPad .padLab{text-align:center;font-size:11.5px;font-weight:800;color:var(--dim);line-height:1.2}
@@ -2362,7 +2368,7 @@
   <div id="playHint" class="hidden" role="status">
     <div><b>左のスティック</b>で移動・旋回<br>
     画面ドラッグで照準、<b>発射ボタン</b>で撃つ<br>
-    <b>機銃パッド</b>を倒すと機銃照準＋射撃（主砲とは別）<br>
+    <b>機銃・副砲塔パッド</b>を倒すと照準＋射撃（主砲とは別）。両方ある時はパッド下の切替で選ぶ<br>
     <b>エイム</b>で拡大照準（遠くの敵用）<br>赤い弧が出たら、その方向から撃たれている</div>
     <button id="btnPlayHintClose">わかった</button>
   </div>
@@ -2380,7 +2386,7 @@
     <button class="ctl" id="btnFire">発射<span class="sub" id="fireSub">装填完了</span></button>
     <button class="ctl" id="btnSmoke">煙幕<small>残り3／3発</small></button>
     <button class="ctl hidden" id="btnSubFire">副砲<small>発射</small></button>
-    <div class="ctl hidden" id="mgStick" role="button" aria-label="機銃パッド：倒した方向へ機銃を向け、大きく倒すと射撃"><div id="mgStickKnob"></div><div class="lab">機銃<br>倒して射撃</div></div>
+    <div class="ctl hidden" id="mgStick" role="button" aria-label="機銃パッド：倒した方向へ機銃を向け、大きく倒すと射撃"><div id="mgStickKnob"></div><div class="lab" id="mgStickLab">機銃<br>倒して射撃</div><div id="padModeSwitch" class="hidden" role="group" aria-label="パッドで動かす武器を選ぶ"><button type="button" data-pad-mode="mg" aria-pressed="true">機銃</button><button type="button" data-pad-mode="sub" aria-pressed="false">副砲塔</button></div></div>
   </div>
 
   <div id="layoutGuide" class="hidden" aria-hidden="true">
@@ -11354,7 +11360,8 @@ function addSubTurretMeshes(model,design){
       m.userData.attachKind="sub";m.userData.attachIndex=i;
     });
     attachParentFor(model,mount).add(grp);
-    model.subTurretMeshes.push({group:grp,def:st,mount:mount});
+    model.subTurretMeshes.push({group:grp,def:st,mount:mount,
+      barrel:barrel,barrelLen:barrelLen});
     model.attachMeshes.push({kind:"sub",index:i,group:grp,
       mount:mount,baseRy:0});
   });
@@ -11606,13 +11613,32 @@ function mgBaseYaw(t,mg){
 function mgMeshOf(t,mg){
   return t.model&&t.model.mgMeshes?t.model.mgMeshes[mg.index]:null;
 }
-/* 機銃パッドの状態。主砲照準（G.aimYaw）とは完全に別に、
-   基準方向（同軸＝主砲の向き／固定＝付けた向き）からの
-   ずれ（左右±MG_HULL_TRAVERSE_DEG・上下限定）だけを持つ */
+/* 機銃・副砲塔パッドの状態。主砲照準（G.aimYaw）とは完全に別に、
+   基準方向（機銃：同軸＝主砲の向き／固定＝付けた向き、
+   副砲塔＝付けた向き）からのずれだけを持つ。
+   両方ある時は padMode（パッド下の切替ピル）で選んだ方だけを動かす */
 var mgPadX=0,mgPadY=0,mgPadHeld=false,mgPadActiveUntil=0;
 var mgAimYawOff=0,mgAimPitchOff=0;
+var subAimYawOff=0,subAimPitchOff=0;
+var padMode="mg"; /* "mg"=機銃 / "sub"=副砲塔 */
+function padModeEffective(t){
+  var hasMg=!!(t&&t.mgState&&t.mgState.length);
+  var hasSub=!!(t&&t.subState&&t.subState.length);
+  if(hasMg&&hasSub)return padMode==="sub"?"sub":"mg";
+  if(hasSub)return "sub";
+  if(hasMg)return "mg";
+  return null;
+}
+function setPadMode(mode){
+  if(mode!=="mg"&&mode!=="sub")return;
+  padMode=mode;
+  mgPadActiveUntil=0;
+  var c=document.getElementById("mgCross");if(c)c.classList.add("hidden");
+  updateSubFireButton();
+}
 function resetMgPadAim(){
-  mgAimYawOff=0;mgAimPitchOff=0;mgPadActiveUntil=0;
+  mgAimYawOff=0;mgAimPitchOff=0;
+  subAimYawOff=0;subAimPitchOff=0;mgPadActiveUntil=0;
   var c=document.getElementById("mgCross");if(c)c.classList.add("hidden");
   var pad=document.getElementById("mgStick");if(pad)pad.classList.remove("on");
 }
@@ -11698,13 +11724,86 @@ function mgPadTargetPoint(t){
   return new THREE.Vector3(p.x+Math.sin(yaw)*cp*240,
     p.y+1.6+Math.sin(pitch)*240,p.z+Math.cos(yaw)*cp*240);
 }
-/* 機銃パッド：倒した方向へ機銃だけを首振りさせ（主砲照準は動かない）、
-   大きく倒すと射撃する。パッド照準中は自動射撃に奪わせない。
-   戻り値＝パッド照準が有効か */
+/* 副砲塔パッドの基準方向。付けた向き（砲塔付けは砲塔の回転分を足す）。
+   副砲塔は全周回せるので、ずれは左右±180°まで許す */
+function subPadBase(t){
+  var sub=(t.subState||[])[0];
+  if(!sub)return null;
+  var mesh=t.model&&t.model.subTurretMeshes
+    ?t.model.subTurretMeshes[0]:null;
+  var mount=mesh?mesh.mount:attachMountOf(sub.def);
+  return {yaw:t.yaw+(mount==="turret"?t.turretRel:0)+
+    normalizeAttachRot(sub.def.rot)*DEG,pitch:0};
+}
+function subPadTargetPoint(t){
+  var base=subPadBase(t);
+  if(!base)return null;
+  var yaw=base.yaw+subAimYawOff;
+  var pitch=clamp(base.pitch+subAimPitchOff,-12*DEG,26*DEG);
+  var p=tankPos(t),cp=Math.cos(pitch);
+  return new THREE.Vector3(p.x+Math.sin(yaw)*cp*240,
+    p.y+1.6+Math.sin(pitch)*240,p.z+Math.cos(yaw)*cp*240);
+}
+/* 副砲塔の砲身の上下（メッシュの砲身だけを傾ける） */
+function setSubBarrelPitch(mesh,pitch){
+  if(!mesh||!mesh.barrel)return;
+  var len=mesh.barrelLen||0.8;
+  mesh.barrel.rotation.x=Math.PI/2-pitch;
+  mesh.barrel.position.set(0,0.30+Math.sin(pitch)*len/2,
+    0.25+Math.cos(pitch)*len/2);
+}
+/* 副砲塔1基を目標点へ向ける（首振り＋砲身の上下） */
+function aimSubTurretAt(t,i,target){
+  var mesh=t.model&&t.model.subTurretMeshes
+    ?t.model.subTurretMeshes[i]:null;
+  var origin;
+  if(mesh){
+    origin=new THREE.Vector3();
+    mesh.group.getWorldPosition(origin);
+    origin.y+=0.32;
+    var dx=target.x-origin.x,dz=target.z-origin.z;
+    var bearing=Math.atan2(dx,dz);
+    /* 砲塔付けは砲塔の回転分を引いて照準方向へ向ける */
+    mesh.group.rotation.y=wrapAngle(bearing-t.yaw-
+      (mesh.mount==="turret"?t.turretRel:0));
+    setSubBarrelPitch(mesh,clamp(
+      Math.atan2(target.y-origin.y,Math.max(1,Math.hypot(dx,dz))),
+      -12*DEG,26*DEG));
+  }else{
+    origin=tankPos(t);origin.y+=1.8;
+  }
+  return {origin:origin,dir:target.clone().sub(origin).normalize()};
+}
+/* 副砲塔だけを目標点へ撃つ（副砲塔パッド用。機銃は撃たない） */
+function fireSubTurretsAt(t,target){
+  if(!t||!t.alive||!t.subState||!t.subState.length)return 0;
+  var fired=0;
+  t.subState.forEach(function(sub,i){
+    if(sub.cool>0)return;
+    var gun=SUB_TURRET_GUNS[sub.def.gun];
+    sub.cool=gun.interval;
+    fired++;
+    var aim=aimSubTurretAt(t,i,target);
+    var speed=sub.def.gun==="cannon20"?800:620;
+    spawnShell(t,aim.origin.clone().add(aim.dir.clone().multiplyScalar(0.55)),
+      aim.dir,speed,false,
+      {pen:gun.pen,penAnchors:null,damage:gun.damage,
+       label:gun.name,short:sub.def.gun==="cannon20"?"20mm":"機銃",
+       kind:"ap",blastDamage:0,velocity:speed});
+    spawnFlash(aim.origin.x,aim.origin.y,aim.origin.z,0.8,0xffc060);
+    spawnParticles(aim.origin.x,aim.origin.y,aim.origin.z,3,0xffc060,2,0.2,1,0);
+  });
+  return fired;
+}
+/* 機銃・副砲塔パッド：倒した方向へ選んだ武器だけを首振りさせ
+   （主砲照準は動かない）、大きく倒すと射撃する。
+   パッド照準中はその武器の自動射撃に奪わせない。
+   戻り値＝照準中の武器（"mg"/"sub"）、無効なら false */
 function updateMgPad(dt){
   var cross=document.getElementById("mgCross");
   var pad=document.getElementById("mgStick");
-  if(!player||!player.alive||!player.mgState||!player.mgState.length){
+  var mode=player&&player.alive?padModeEffective(player):null;
+  if(!mode){
     if(cross)cross.classList.add("hidden");
     if(pad)pad.classList.remove("on");
     return false;
@@ -11712,9 +11811,16 @@ function updateMgPad(dt){
   var defl=Math.hypot(mgPadX,mgPadY);
   if(mgPadHeld&&defl>0.12){
     /* 右へ倒す＝右を向く（画面ドラッグ照準と同じ向きの約束） */
-    mgAimYawOff=clamp(mgAimYawOff-mgPadX*55*DEG*dt,
-      -MG_HULL_TRAVERSE_DEG*DEG,MG_HULL_TRAVERSE_DEG*DEG);
-    mgAimPitchOff=clamp(mgAimPitchOff+mgPadY*38*DEG*dt,-16*DEG,22*DEG);
+    if(mode==="sub"){
+      /* 副砲塔は全周回せる（速めに首を振る） */
+      subAimYawOff=wrapAngle(subAimYawOff-mgPadX*95*DEG*dt);
+      subAimPitchOff=clamp(subAimPitchOff+mgPadY*42*DEG*dt,
+        -14*DEG,28*DEG);
+    }else{
+      mgAimYawOff=clamp(mgAimYawOff-mgPadX*55*DEG*dt,
+        -MG_HULL_TRAVERSE_DEG*DEG,MG_HULL_TRAVERSE_DEG*DEG);
+      mgAimPitchOff=clamp(mgAimPitchOff+mgPadY*38*DEG*dt,-16*DEG,22*DEG);
+    }
     mgPadActiveUntil=performance.now()+1600;
   }
   var active=mgPadHeld||performance.now()<mgPadActiveUntil;
@@ -11723,15 +11829,23 @@ function updateMgPad(dt){
     if(cross)cross.classList.add("hidden");
     return false;
   }
-  var target=mgPadTargetPoint(player);
+  var target=mode==="sub"?subPadTargetPoint(player)
+    :mgPadTargetPoint(player);
   if(!target)return false;
-  /* 射撃していない間も機銃の向きをパッド照準へ合わせる */
-  player.mgState.forEach(function(mg){mgAimFor(player,mg,target);});
+  /* 射撃していない間も選んだ武器の向きをパッド照準へ合わせる */
+  if(mode==="sub"){
+    player.subState.forEach(function(sub,i){
+      aimSubTurretAt(player,i,target);});
+  }else{
+    player.mgState.forEach(function(mg){mgAimFor(player,mg,target);});
+  }
   if(mgPadHeld&&defl>0.35&&!G.paused&&!G.editing){
-    var fired=manualMgFire(player,target);
+    var fired=mode==="sub"?fireSubTurretsAt(player,target)
+      :manualMgFire(player,target);
     if(fired){sfxFire(false);updateSubFireButton();}
   }
   if(cross){
+    cross.classList.toggle("sub",mode==="sub");
     var v=target.clone().project(camera);
     if(v.z<1&&Math.abs(v.x)<1.05&&Math.abs(v.y)<1.05){
       cross.classList.remove("hidden");
@@ -11739,7 +11853,7 @@ function updateMgPad(dt){
       cross.style.top=((-v.y*0.5+0.5)*window.innerHeight)+"px";
     }else cross.classList.add("hidden");
   }
-  return true;
+  return mode;
 }
 function manualSubFire(t){
   if(!t||!t.alive)return 0;
@@ -11747,35 +11861,7 @@ function manualSubFire(t){
      (!t.mgState||!t.mgState.length))return 0;
   var shot=getPlayerShot();
   var target=shot.targetPoint;
-  var fired=0;
-  t.subState.forEach(function(sub,i){
-    if(sub.cool>0)return;
-    var gun=SUB_TURRET_GUNS[sub.def.gun];
-    sub.cool=gun.interval;
-    fired++;
-    var mesh=t.model.subTurretMeshes&&t.model.subTurretMeshes[i];
-    var origin;
-    if(mesh){
-      origin=new THREE.Vector3();
-      mesh.group.getWorldPosition(origin);
-      origin.y+=0.32;
-      var bearing=Math.atan2(target.x-origin.x,target.z-origin.z);
-      /* 砲塔付けは砲塔の回転分を引いて照準方向へ向ける */
-      mesh.group.rotation.y=wrapAngle(bearing-t.yaw-
-        (mesh.mount==="turret"?t.turretRel:0));
-    }else{
-      origin=tankPos(t);origin.y+=1.8;
-    }
-    var dir=target.clone().sub(origin).normalize();
-    var speed=sub.def.gun==="cannon20"?800:620;
-    spawnShell(t,origin.clone().add(dir.clone().multiplyScalar(0.55)),
-      dir,speed,false,
-      {pen:gun.pen,penAnchors:null,damage:gun.damage,
-       label:gun.name,short:sub.def.gun==="cannon20"?"20mm":"機銃",
-       kind:"ap",blastDamage:0,velocity:speed});
-    spawnFlash(origin.x,origin.y,origin.z,0.8,0xffc060);
-    spawnParticles(origin.x,origin.y,origin.z,3,0xffc060,2,0.2,1,0);
-  });
+  var fired=fireSubTurretsAt(t,target);
   fired+=manualMgFire(t,target);
   if(fired&&t.isPlayer){sfxFire(false);updateSubFireButton();}
   return fired;
@@ -11783,6 +11869,30 @@ function manualSubFire(t){
 function playerSubFire(){
   if(G.state!=="play"||G.paused||G.editing||!player||!player.alive)return 0;
   return manualSubFire(player);
+}
+/* パッドのラベルと切替ピル。両方ある時だけピルを出し、
+   いま動かす武器をパッドのラベルとピルの色で示す */
+function refreshPadModeUI(hasMg,hasSub){
+  var pad=document.getElementById("mgStick");
+  if(!pad)return;
+  var mode=padModeEffective(player)||padMode;
+  var showSwitch=(hasMg&&hasSub)||G.editing;
+  var key=mode+"|"+(showSwitch?"1":"0");
+  if(pad.dataset.padUi===key)return;
+  pad.dataset.padUi=key;
+  var lab=document.getElementById("mgStickLab");
+  if(lab)lab.innerHTML=(mode==="sub"?"副砲塔":"機銃")+"<br>倒して射撃";
+  pad.setAttribute("aria-label",(mode==="sub"?"副砲塔":"機銃")+
+    "パッド：倒した方向へ向け、大きく倒すと射撃");
+  var sw=document.getElementById("padModeSwitch");
+  if(sw){
+    sw.classList.toggle("hidden",!showSwitch);
+    sw.querySelectorAll("[data-pad-mode]").forEach(function(btn){
+      var on=btn.dataset.padMode===mode;
+      btn.classList.toggle("on",on);
+      btn.setAttribute("aria-pressed",on?"true":"false");
+    });
+  }
 }
 function updateSubFireButton(){
   var b=document.getElementById("btnSubFire");
@@ -11794,7 +11904,8 @@ function updateSubFireButton(){
   b.classList.toggle("hidden",!show);
   var mgPadEl=document.getElementById("mgStick");
   if(mgPadEl)mgPadEl.classList.toggle("hidden",
-    !((G.state==="play"&&hasMg)||G.editing));
+    !((G.state==="play"&&(hasMg||hasSub))||G.editing));
+  refreshPadModeUI(hasMg,hasSub);
   if(has){
     var ready=(hasSub&&player.subState.some(function(sub){
         return sub.cool<=0;}))||
@@ -11838,7 +11949,7 @@ function updateSubTurrets(dt){
        首振り範囲（左右±25°）内のときだけ撃つ */
     (t.mgState||[]).forEach(function(mg){
       mg.cool-=dt;
-      if(t.isPlayer&&mgPadOn)return; /* パッド照準中は自動射撃に奪わせない */
+      if(t.isPlayer&&mgPadOn==="mg")return; /* パッド照準中は自動射撃に奪わせない */
       var def=mg.def||{},mesh=mgMeshOf(t,mg);
       var best=null,bestD=150;
       [player].concat(enemies).forEach(function(o){
@@ -11887,6 +11998,7 @@ function updateSubTurrets(dt){
     });
     (t.subState||[]).forEach(function(sub,i){
       sub.cool-=dt;
+      if(t.isPlayer&&mgPadOn==="sub")return; /* パッド照準中は自動射撃に奪わせない */
       var best=null,bestD=150;
       [player].concat(enemies).forEach(function(o){
         if(!o||!o.alive||o.team===t.team)return;
@@ -11897,14 +12009,20 @@ function updateSubTurrets(dt){
       var mesh=t.model.subTurretMeshes&&t.model.subTurretMeshes[i];
       if(!best){
         /* 敵がいない間は設置時に回した向きへ戻る */
-        if(mesh)mesh.group.rotation.y=
-          normalizeAttachRot(sub.def.rot)*Math.PI/180;
+        if(mesh){
+          mesh.group.rotation.y=
+            normalizeAttachRot(sub.def.rot)*Math.PI/180;
+          setSubBarrelPitch(mesh,0);
+        }
         return;
       }
       var bp=tankPos(best);
       var bearing=Math.atan2(bp.x-p.x,bp.z-p.z);
-      if(mesh)mesh.group.rotation.y=wrapAngle(bearing-t.yaw-
-        (mesh.mount==="turret"?t.turretRel:0));
+      if(mesh){
+        mesh.group.rotation.y=wrapAngle(bearing-t.yaw-
+          (mesh.mount==="turret"?t.turretRel:0));
+        setSubBarrelPitch(mesh,0);
+      }
       if(sub.cool>0)return;
       if(!losClear(new THREE.Vector3(p.x,p.y+1.8,p.z),
           new THREE.Vector3(bp.x,bp.y+1.1,bp.z)))return;
@@ -21335,6 +21453,7 @@ function makeVirtualStick(el,knob,onChange){
   }
   el.addEventListener("pointerdown",function(ev){
     if(G.editing)return;
+    if(ev.target.closest&&ev.target.closest("#padModeSwitch"))return;
     pid=ev.pointerId; /* 前の指の取り残しがあっても引き継ぐ */
     try{el.setPointerCapture(pid);}catch(e){}
     initAudio();move(ev);
@@ -21352,6 +21471,11 @@ makeVirtualStick($("stick"),$("stickKnob"),function(x,y){
 });
 makeVirtualStick($("mgStick"),$("mgStickKnob"),function(x,y,held){
   mgPadX=x;mgPadY=y;mgPadHeld=held;
+});
+/* パッドで動かす武器の切替（機銃⇄副砲塔）。パッドのドラッグとは分離する */
+document.querySelectorAll("[data-pad-mode]").forEach(function(btn){
+  btn.addEventListener("pointerdown",function(ev){ev.stopPropagation();});
+  tapButton(btn,function(){setPadMode(btn.dataset.padMode);});
 });
 /* ボタン類。どのボタンも照準ドラッグとはポインタIDで分離する。
    マルチタッチでスティック＋照準＋発射（＋弾種切替）が同時操作できる */
@@ -23298,19 +23422,23 @@ function attachPaletteHtml(){
     var selMount=attachMountOf(selItem)==="turret"
       ?"砲塔付け（砲塔と一緒に回る）":"車体付け（車体に固定）";
     html+="<div class='attachSelBar'><span>選択中："+label+"・"+selMount+
-      "（ドラッグか十字ボタンで移動）</span>"+
+      "（ドラッグかボタンで前後・左右・上下へ移動）</span>"+
       "<button class='rot' data-attach-rot='-15' aria-label='向きを左へ15度回す'>◀</button>"+
       "<span class='rotVal'>向き "+selRot+"°</span>"+
       "<button class='rot' data-attach-rot='15' aria-label='向きを右へ15度回す'>▶</button>"+
       "<button class='rot' data-attach-size='-0.1' aria-label='小さくする'>−</button>"+
       "<span class='sizeVal'>大きさ ×"+selSize.toFixed(2)+"</span>"+
       "<button class='rot' data-attach-size='0.1' aria-label='大きくする'>＋</button>"+
-      "<span class='attachPad' role='group' aria-label='十字ボタンで少しずつ移動（長押しで連続）'>"+
+      "<span class='attachPad' role='group' aria-label='ボタンで少しずつ移動（前後・左右・上下、長押しで連続）'>"+
       "<span></span><button data-attach-move='front' aria-label='前へ少し移動（長押しで連続）'>▲前</button><span></span>"+
+      "<button data-attach-move='up' aria-label='上へ少し移動（長押しで連続）'>↑上</button>"+
       "<button data-attach-move='left' aria-label='左へ少し移動（長押しで連続）'>◀左</button>"+
       "<span class='padLab'>微調整</span>"+
       "<button data-attach-move='right' aria-label='右へ少し移動（長押しで連続）'>右▶</button>"+
+      "<span class='padLab'>高さ"+(selItem&&isFinite(selItem.y)
+        ?"<br>"+selItem.y.toFixed(2)+"m":"")+"</span>"+
       "<span></span><button data-attach-move='back' aria-label='後ろへ少し移動（長押しで連続）'>▼後</button><span></span>"+
+      "<button data-attach-move='down' aria-label='下へ少し移動（長押しで連続）'>↓下</button>"+
       "</span>";
     if(sel.kind==="mg"){
       var selTilt=selItem?(selItem.tilt||0):0;
@@ -24289,6 +24417,7 @@ function gotoDesignTab(tab){
   renderDesignContent();
   resetDesignPanelTop();
   highlightEasyPartInPreview();
+  if(typeof highlightDesignFace==="function")highlightDesignFace();
 }
 $("btnDesignPrev").addEventListener("click",function(){
   if(isBeginnerTab(designState.tab)){
@@ -27408,9 +27537,10 @@ function faceInfoNumsText(info){
 function updateDesignFaceBar(){
   var bar=$("designFaceBar");
   if(!bar)return;
-  /* ①構造は形だけ：リング・点・面を触っても装甲情報バーは出さない。
-     選択（faceSel）は内部に保持し、②装甲へ移ったら従来通り出す */
-  if(designState.tab==="structure"){bar.classList.add("hidden");return;}
+  /* 装甲情報バーは②装甲の時だけ。①構造・④装飾などで戦車に触れても
+     装甲厚の表示は出さない。選択（faceSel）は内部に保持し、
+     ②装甲へ移ったら従来通り出す */
+  if(designState.tab!=="armor"){bar.classList.add("hidden");return;}
   var info=designState.faceSel?designFaceInfo(designState.faceSel.faceId):null;
   if(!info){bar.classList.add("hidden");bar.dataset.faceId="";return;}
   bar.classList.remove("hidden");
@@ -27450,8 +27580,12 @@ function highlightFaceInModel(model,faceId){
   });
 }
 function highlightDesignFace(){
+  /* ①構造・④装飾では装甲面を光らせない（装甲の参照をしない）。
+     構造の選択表示はリング・点・部位ハイライト側で出す */
+  var tab=designState.tab;
+  var noArmorRef=tab==="preset"||tab==="structure"||tab==="final";
   highlightFaceInModel(designState.model,
-    designState.faceSel?designState.faceSel.faceId:null);
+    !noArmorRef&&designState.faceSel?designState.faceSel.faceId:null);
 }
 function viewerFaceInfo(faceId){
   if(!faceId)return null;
@@ -27899,8 +28033,9 @@ function tiltAttachSel(delta){
   refreshAttachPanel("機銃"+(sel.index+1)+"の傾きを"+next+"°にした。"+
     "固定機銃はこの向きを中心に首を振る。");
 }
-/* 十字ボタンで選択中パーツを少しずつ移動（前後・左右、5cm刻み）。
-   ドラッグ移動は従来通りで、こちらは微調整用 */
+/* ボタンで選択中パーツを少しずつ移動（前後・左右・上下、5cm刻み）。
+   ドラッグ移動は従来通りで、こちらは微調整用。
+   高さの範囲は保存時の各パーツの制限（0〜3.8m）に合わせる */
 function attachNudgeItem(item,dir,step){
   var s=step||0.05;
   function r3(v){return Math.round(v*1000)/1000;}
@@ -27908,6 +28043,8 @@ function attachNudgeItem(item,dir,step){
   else if(dir==="back")item.z=r3(clamp(item.z-s,-4.6,4.6));
   else if(dir==="left")item.x=r3(clamp(item.x-s,-2.6,2.6));
   else if(dir==="right")item.x=r3(clamp(item.x+s,-2.6,2.6));
+  else if(dir==="up")item.y=r3(clamp(item.y+s,0,3.8));
+  else if(dir==="down")item.y=r3(clamp(item.y-s,0,3.8));
   return item;
 }
 /* 定位置のパーツ（座標なし）は、いま表示されている位置を座標化してから動かす */
@@ -27938,9 +28075,9 @@ function moveAttachSel(dir){
   var arr=attachArrOf(sel.kind);
   var item=arr[sel.index];
   if(!item||!attachSeedPos(sel,item))return false;
-  var bx=item.x,bz=item.z;
+  var bx=item.x,by=item.y,bz=item.z;
   attachNudgeItem(item,dir,0.05);
-  if(item.x===bx&&item.z===bz)return false;
+  if(item.x===bx&&item.y===by&&item.z===bz)return false;
   writeAttachData(sel.kind,arr);
   rebuildDesignPreview();
   return true;
@@ -27955,7 +28092,7 @@ function stopAttachMoveHold(){
     attachMoveHold.moved=false;
     var sel=designState.attachSel;
     if(sel)refreshAttachPanel(attachLabelOf(sel.kind)+(sel.index+1)+
-      "を動かした。ドラッグでも十字ボタンでも移動できる。");
+      "を動かした。ドラッグでもボタン（前後・左右・上下）でも移動できる。");
   }
 }
 window.addEventListener("pointerup",stopAttachMoveHold);
@@ -29101,6 +29238,11 @@ function updatePullOverlayPositions(){
 }
 function designPartTap(clientX,clientY){
   if(designState.tab==="method"||isBeginnerTab(designState.tab))return;
+  /* ①構造・④装飾では戦車に触れても装甲を参照しない：
+     装甲情報バーを出さず、装甲タブへも飛ばない（回転・装飾操作の邪魔をしない）。
+     装甲の確認・変更は②装甲で触った時だけ */
+  if(designState.tab==="preset"||designState.tab==="structure"||
+     designState.tab==="final")return;
   if(!designState.model)return;
   var ndc=new THREE.Vector2(
     (clientX/window.innerWidth)*2-1,-(clientY/window.innerHeight)*2+1);
@@ -29356,7 +29498,7 @@ function flowModeLineFor(tank){
     return "ポイントを占領して相手のチケットを0にしよう。敵・味方AIは <b>"+
       enemyBandText(tank.weight)+"</b> で出てくる";
   if(flowMode==="defense")
-    return "味方AIと一緒に拠点を守る。小型・ドローン・飛行虫には<b>機銃パッド</b>（倒して照準＋射撃）、"+
+    return "味方AIと一緒に拠点を守る。小型・ドローン・飛行虫には<b>機銃・副砲塔パッド</b>（倒して照準＋射撃）、"+
       "重装・大型には主砲、スライムにはHEの炸裂。軽い戦車ほどスコアの軽さボーナスが大きい";
   if(flowMode==="mission")
     return "敵・味方AIは初心者パーツの組み合わせで、ミッションの難易度で敵の重さが変わる";
@@ -31233,14 +31375,23 @@ function runDesignTests(){
     skelIsExactMirror(editingAsym)&&editingAsym.turretPosX===0&&
     editingAsym.mirror===true,
     "OFF側は非対称維持／ON側と編集中は鏡像一致・砲塔中央");
-  /* 装飾の十字ボタン移動（5cm刻み・範囲内） */
+  /* 装飾のボタン移動（前後・左右・上下、5cm刻み・範囲内） */
   var nudgeItem={x:0.10,y:1.20,z:0.30};
   attachNudgeItem(nudgeItem,"front");attachNudgeItem(nudgeItem,"left");
   attachNudgeItem(nudgeItem,"back");attachNudgeItem(nudgeItem,"right");
   attachNudgeItem(nudgeItem,"right");
-  chk("装飾・十字ボタン 前後左右へ5cmずつ移動できる",
-    Math.abs(nudgeItem.x-0.15)<0.001&&Math.abs(nudgeItem.z-0.30)<0.001,
-    "x"+nudgeItem.x.toFixed(2)+" z"+nudgeItem.z.toFixed(2));
+  attachNudgeItem(nudgeItem,"up");attachNudgeItem(nudgeItem,"up");
+  attachNudgeItem(nudgeItem,"down");
+  var nudgeTop={x:0,y:3.78,z:0};
+  attachNudgeItem(nudgeTop,"up");attachNudgeItem(nudgeTop,"up");
+  var nudgeBottom={x:0,y:0.02,z:0};
+  attachNudgeItem(nudgeBottom,"down");attachNudgeItem(nudgeBottom,"down");
+  chk("装飾・ボタン 前後左右上下へ5cmずつ移動できる（高さは範囲内）",
+    Math.abs(nudgeItem.x-0.15)<0.001&&Math.abs(nudgeItem.z-0.30)<0.001&&
+    Math.abs(nudgeItem.y-1.25)<0.001&&
+    Math.abs(nudgeTop.y-3.8)<0.001&&Math.abs(nudgeBottom.y-0)<0.001,
+    "x"+nudgeItem.x.toFixed(2)+" y"+nudgeItem.y.toFixed(2)+
+    " z"+nudgeItem.z.toFixed(2));
   /* 上面図のリング同時：上面図ONだけ全リング、側面図では効かない */
   var topSyncBody=cloneDesign(skelChiha).skel.hull;
   var topSyncOn=skelTopSyncRings(topSyncBody,"top",true);
@@ -32654,7 +32805,7 @@ function showGameOver(){
    安全帯には置けない。重なり・中央かかりは警告する。
 ============================================================ */
 var CTL_IDS=["stick","btnFire","btnSubFire","mgStick","btnAim","btnSmoke","btnShellBig","shellBtns","btnAimZoom","btnMenu","btnPause"];
-var CTL_LABELS={stick:"スティック",btnFire:"発射",btnSubFire:"副砲塔発射",mgStick:"機銃パッド",btnAim:"エイム",btnSmoke:"煙幕",
+var CTL_LABELS={stick:"スティック",btnFire:"発射",btnSubFire:"副砲塔発射",mgStick:"機銃・副砲塔パッド",btnAim:"エイム",btnSmoke:"煙幕",
   btnShellBig:"弾種情報",shellBtns:"弾種ボタン",btnAimZoom:"倍率",btnMenu:"メニュー",btnPause:"一時停止"};
 var CTL_ORIGIN={stick:[0,1],btnFire:[1,1],btnSubFire:[1,1],mgStick:[1,1],btnAim:[1,1],btnSmoke:[0,0],
   btnShellBig:[1,0],shellBtns:[1,1],btnAimZoom:[1,1],btnMenu:[1,0],btnPause:[1,0]};
@@ -32945,6 +33096,7 @@ function startLayoutEdit(from){
   $("btnAimZoom").classList.remove("hidden");
   $("btnSubFire").classList.remove("hidden");
   $("mgStick").classList.remove("hidden");
+  updateSubFireButton(); /* 切替ピルも配置確認できるように出す */
   $("btnShellBig").classList.remove("hidden");
   $("shellBtns").classList.remove("hidden");
   layoutSelId=null;
@@ -35130,7 +35282,13 @@ window.__game={G:G,renderer:renderer,camera:camera,scene:scene,
   playerSubFire:playerSubFire,manualSubFire:manualSubFire,
   stickState:function(){return {x:stickX,y:stickY};},
   mgPadState:function(){return {x:mgPadX,y:mgPadY,held:mgPadHeld,
-    yawOff:mgAimYawOff,pitchOff:mgAimPitchOff};},
+    mode:padMode,effective:padModeEffective(player),
+    yawOff:mgAimYawOff,pitchOff:mgAimPitchOff,
+    subYawOff:subAimYawOff,subPitchOff:subAimPitchOff};},
+  setPadMode:setPadMode,padModeEffective:padModeEffective,
+  fireSubTurretsAt:fireSubTurretsAt,subPadTargetPoint:subPadTargetPoint,
+  updateDesignFaceBar:updateDesignFaceBar,
+  highlightDesignFace:highlightDesignFace,
   resetHeldInputs:resetHeldInputs,updateMgPad:updateMgPad,
   addAttachAt:addAttachAt,attachSurfaceAt:attachSurfaceAt,
   currentSubTurrets:currentSubTurrets,currentDetailParts:currentDetailParts,
