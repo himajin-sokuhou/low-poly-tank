@@ -4873,8 +4873,17 @@ function groundTexture(pal){
 }
 var ground=new THREE.Mesh(
   new THREE.PlaneGeometry(WORLD*2,WORLD*2,128,128),
-  new THREE.MeshStandardMaterial({map:groundTexture(),roughness:1,metalness:0})
+  /* vertexColors：高さと斜面の陰影を頂点色に焼き込む（bakeGroundShading）。
+     flatShading：面ごとに陰影が分かれて稜線の形が読み取れる */
+  new THREE.MeshStandardMaterial({map:groundTexture(),roughness:1,metalness:0,
+    vertexColors:true,flatShading:true})
 );
+(function(){ /* applyStage前の初期色（白） */
+  var n=ground.geometry.attributes.position.count;
+  var arr=new Float32Array(n*3);
+  for(var i=0;i<n*3;i++)arr[i]=1;
+  ground.geometry.setAttribute("color",new THREE.BufferAttribute(arr,3));
+})();
 ground.rotation.x=-Math.PI/2;
 ground.receiveShadow=true;
 ground.userData.ground=true;
@@ -5802,6 +5811,49 @@ function applyStageColors(id){
     window.__skyMesh.material.color.setHex(st.skyTint==null?0xffffff:st.skyTint);
   hemi.intensity=st.hemi;sun.intensity=st.sun;
 }
+/* 地形の見やすさ：稜線と高低差が目で分かるよう、高さと斜面の向きを
+   地面の頂点色に焼き込む（ステージ切替時だけ計算するので描画は重くならない）。
+   - 高い所は明るく、低い所は暗く（低地は少し青く、高地は少し暖かく）
+   - 太陽に向いた斜面は明るく、背を向けた斜面は暗く（実際の照明より誇張）
+   - 2mごとの等高線の段差：帯ごとに明るさを少し変え、境界を暗くする
+     （平らな場所では出さないので市街地などが縞にならない）
+   テクスチャの色に掛け算されるので、草原・砂漠・雪原の雰囲気はそのまま */
+function bakeGroundShading(id){
+  var st=STAGES[id]||STAGES.plain;
+  var geo=ground.geometry,pos=geo.attributes.position,nor=geo.attributes.normal;
+  var col=geo.attributes.color;
+  if(!col||col.count!==pos.count){
+    col=new THREE.BufferAttribute(new Float32Array(pos.count*3),3);
+    geo.setAttribute("color",col);
+  }
+  /* 太陽の向き（sunの配置 -78,74,38 を正規化したもの） */
+  var sx=-0.682,sy=0.647,sz=0.332;
+  var strength=st.night?0.55:1; /* 夜戦は探照灯の見やすさを優先して弱め */
+  var hueAmt=(id==="snow"||id==="widesnow"||st.night)?0.35:1;
+  var minB=9,maxB=-9;
+  for(var i=0;i<pos.count;i++){
+    var h=pos.getZ(i);
+    /* 法線は平面ローカル座標。world変換は (nx,ny,nz)->(nx,nz,-ny) */
+    var nx=nor.getX(i),ny=nor.getY(i),nz=nor.getZ(i);
+    var dot=nx*sx+nz*sy-ny*sz;
+    var shade=1+(dot-sy)*1.7*strength;
+    var t=clamp((h+1.5)/10.5,0,1);
+    var heightF=1+((0.90+0.36*t)-1)*strength;
+    /* 等高線の段差は斜面でだけ効かせる */
+    var grad=nz>0.2?Math.sqrt(Math.max(0,1-nz*nz))/nz:2;
+    var cFade=clamp((grad-0.03)/0.08,0,1)*strength;
+    var band=Math.floor(h/2),frac=h/2-band;
+    var contour=1+((((band%2)+2)%2)?0.028:-0.028)*cFade;
+    if(frac<0.16)contour-=0.12*(1-frac/0.16)*cFade;
+    var b=clamp(shade*heightF*contour,0.58,1.42);
+    var warm=(t-0.35)*0.10*hueAmt*strength;
+    col.setXYZ(i,b*(1+warm),b,b*(1-warm*1.15));
+    if(b<minB)minB=b;
+    if(b>maxB)maxB=b;
+  }
+  col.needsUpdate=true;
+  ground.userData.shadeStats={min:minB,max:maxB};
+}
 function applyStage(id){
   if(!STAGES[id])id="plain";
   var dataId=STAGES[id].alias||id;
@@ -5844,6 +5896,7 @@ function applyStage(id){
   }
   pos.needsUpdate=true;
   ground.geometry.computeVertexNormals();
+  bakeGroundShading(id);
   applyStageColors(id);
   refreshStageUI();
 }
@@ -12580,6 +12633,22 @@ function runDifficultyTests(){
     stageHeightFor("hills",0,10)<4.5,
     "丘の頂上"+hillTop.toFixed(1)+"m／稜線"+stageHeightFor("hills",0,48).toFixed(1)+
     "m／開始列"+hillSpawn.toFixed(1)+"m");
+  /* 地形の見やすさ：高さ・斜面の陰影が頂点色に焼き込まれ、
+     丘陵では明暗差が大きく、平らな市街地では小さい */
+  var shadePrevStage=activeStage;
+  applyStage("hills");
+  var hillsShade=ground.userData.shadeStats;
+  var hillsColAttr=!!ground.geometry.attributes.color;
+  applyStage("city");
+  var cityShade=ground.userData.shadeStats;
+  applyStage(shadePrevStage);
+  chk("地形陰影：丘陵は高低・斜面で明暗差が大きく、市街地は小さい",
+    hillsColAttr&&hillsShade&&cityShade&&
+    (hillsShade.max-hillsShade.min)>0.45&&
+    (cityShade.max-cityShade.min)<(hillsShade.max-hillsShade.min)*0.6&&
+    ground.material.vertexColors===true,
+    "丘陵 明暗"+hillsShade.min.toFixed(2)+"〜"+hillsShade.max.toFixed(2)+
+    "／市街地 "+cityShade.min.toFixed(2)+"〜"+cityShade.max.toFixed(2));
   chk("廃墟の街・森：残骸と木の遮蔽物が多く、森は霧で視界が短い",
     stageData.ruins.obstacles.length>=50&&
     stageData.forest.obstacles.length>=120&&
@@ -19792,15 +19861,45 @@ function updateHUD(){
 }
 /* ミニマップ */
 var mm=$("minimap").getContext("2d");
+/* ミニマップの地形背景：高さと斜面の陰影を焼き込んだ画像をステージごとに
+   1回だけ作って使い回す（稜線・高台・谷がミニマップでも分かる） */
+var mmBgCache={};
+function minimapBg(S,sc){
+  var key=activeStage+"|"+worldHX+"x"+worldHZ+
+    ((typeof G!=="undefined"&&G&&G.mode==="range")?"|range":"");
+  if(mmBgCache[key])return mmBgCache[key];
+  var base={plain:[90,110,64,.55],hills:[80,105,55,.6],
+    forest:[66,92,52,.62],ruins:[105,100,92,.6],
+    city:[105,105,100,.6],desert:[190,155,95,.6],
+    snow:[215,228,238,.75],wideplain:[90,110,64,.55],
+    widedesert:[190,155,95,.6],widesnow:[215,228,238,.75],
+    night:[52,66,48,.6],nightcity:[70,74,84,.6]}
+    [activeStage]||[90,110,64,.55];
+  var cv=document.createElement("canvas");cv.width=cv.height=S;
+  var g=cv.getContext("2d"),img=g.createImageData(S,S),d=img.data;
+  var sx=-0.682,sy=0.647,sz=0.332;
+  for(var py=0;py<S;py++)for(var px=0;px<S;px++){
+    var wx=(px+0.5-S/2)/sc,wz=(py+0.5-S/2)/sc;
+    if(Math.abs(wx)>worldHX||Math.abs(wz)>worldHZ)continue;
+    var h=stageHeightFor(activeStage,wx,wz);
+    var gx=(stageHeightFor(activeStage,wx+6,wz)-stageHeightFor(activeStage,wx-6,wz))/12;
+    var gz=(stageHeightFor(activeStage,wx,wz+6)-stageHeightFor(activeStage,wx,wz-6))/12;
+    var inv=1/Math.sqrt(gx*gx+1+gz*gz);
+    var dot=(-gx*sx+sy-gz*sz)*inv;
+    var t=clamp((h+1.5)/10.5,0,1);
+    var b=clamp((1+(dot-sy)*1.65)*(0.86+0.38*t),0.5,1.4);
+    var o=(py*S+px)*4;
+    d[o]=Math.min(255,base[0]*b);d[o+1]=Math.min(255,base[1]*b);
+    d[o+2]=Math.min(255,base[2]*b);d[o+3]=base[3]*255;
+  }
+  g.putImageData(img,0,0);
+  mmBgCache[key]=cv;
+  return cv;
+}
 function drawMinimap(){
   var S=112, sc=S/(Math.max(worldHX,worldHZ)*2);
   mm.clearRect(0,0,S,S);
-  mm.fillStyle={plain:"rgba(90,110,64,.55)",hills:"rgba(80,105,55,.6)",
-    city:"rgba(105,105,100,.6)",desert:"rgba(190,155,95,.6)",
-    snow:"rgba(215,228,238,.75)",wideplain:"rgba(90,110,64,.55)",
-    widedesert:"rgba(190,155,95,.6)",widesnow:"rgba(215,228,238,.75)"}
-    [activeStage]||"rgba(90,110,64,.55)";
-  mm.fillRect(S/2-worldHX*sc,S/2-worldHZ*sc,worldHX*2*sc,worldHZ*2*sc);
+  mm.drawImage(minimapBg(S,sc),0,0);
   mm.strokeStyle="rgba(220,210,180,.5)";mm.lineWidth=3;
   mm.beginPath();mm.moveTo(S/2,0);mm.lineTo(S/2,S);mm.moveTo(0,S/2);mm.lineTo(S,S/2);mm.stroke();
   mm.fillStyle="rgba(200,190,160,.75)";
