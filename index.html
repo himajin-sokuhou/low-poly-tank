@@ -18858,7 +18858,24 @@ function updateDefenseHud(force){
       Math.round(frac*100)+"%'></i></span><b>"+
       Math.ceil(ds.baseHp)+"</b></span>";
 }
-/* 味方AI（防衛戦専用）：拠点に近い敵から迎撃し、主砲＋機銃で撃つ */
+/* 味方AIの武器使い分け（防衛戦）：機銃（貫通8mm）が効かない敵は主砲、
+   効く小型は機銃。砲台72mm・重装歩行砲62mm・大型28mm・大型ガンシップ
+   14mm・掘削虫14mmは機銃が弾かれ、盾持ちは盾の正面が跳弾する。
+   多連装ロケットは装甲こそ薄いが遠距離から斉射してくるので、
+   近づいて機銃で削るより主砲HEで早く潰す。虫・ロボ・ドローン・
+   飛行虫・スライム・小スライム・ガンシップは前面7mm以下で機銃向き */
+var DEFENSE_CANNON_KINDS={turret:1,walker:1,big:1,rocket:1,
+  gunshipBig:1,shield:1,digger:1};
+function defenseAllyWeapon(kind){
+  return DEFENSE_CANNON_KINDS[kind]?"cannon":"mg";
+}
+/* 主砲の弾種：大型・重装はAP単体、それ以外はHEの炸裂で巻き込む
+   （砲台は正面が厚くAPが抜けないので、爆風の効くHEが正解） */
+function defenseAllyShell(kind){
+  return (kind==="big"||kind==="walker")?"ap":"he";
+}
+/* 味方AI（防衛戦専用）：拠点に近い敵から迎撃し、敵に合わせて
+   主砲と機銃を使い分けて撃つ */
 function updateDefenseAlly(e,dt){
   var p=tankPos(e);
   e.ai.defThinkT=(e.ai.defThinkT||0)-dt;
@@ -18907,37 +18924,48 @@ function updateDefenseAlly(e,dt){
       wantZ=DEFENSE_CFG.baseZ-95;
     }
     var wd=Math.hypot(wantX-p.x,wantZ-p.z);
+    var aimH=target.kind==="turret"?3.4:
+      ((target.kind==="gunship"||target.kind==="gunshipBig")?0:
+      Math.max(0.7,(target.height||1.6)*0.55));
+    /* 射線は実際に狙う高さで判定する（砲台は砲塔部が狙点で、
+       台座の低い位置で判定すると遮蔽物に引っかかって主砲を
+       撃てないままになる） */
     var los=losClear(new THREE.Vector3(p.x,p.y+1.9,p.z),
-      new THREE.Vector3(tp.x,tp.y+1,tp.z));
+      new THREE.Vector3(tp.x,tp.y+Math.max(aimH,0.8),tp.z));
     if(wd>10){
       heading=Math.atan2(wantX-p.x,wantZ-p.z);
       throttle=0.92;
-    }else if(!los&&dist>55){
-      /* 射線が切れているときは敵へ近づいて撃てる位置を探す */
+    }else if(!los){
+      /* 射線が切れているときは距離によらず敵へ近づいて
+         撃てる位置を探す（止まったまま撃てない状態を作らない） */
       heading=bearing;
-      throttle=0.9;
+      throttle=dist<26?-0.5:0.9;
     }else{
       heading=bearing;
       throttle=dist<26?-0.5:0;
     }
-    var aimH=target.kind==="turret"?3.4:
-      ((target.kind==="gunship"||target.kind==="gunshipBig")?0:
-      Math.max(0.7,(target.height||1.6)*0.55));
     aimPitchTarget=clamp(Math.atan2((tp.y+aimH)-(p.y+1.9),
       Math.max(dist,1)),-0.1,0.45);
-    /* 主砲：大型・重装はAP単体、その他はHEの炸裂で巻き込む。
-       ドローン・飛行虫は機銃向きなので主砲は温存する */
+    /* 武器の使い分け：主砲向きの敵には主砲だけ（効かない機銃は
+       撃たない）、機銃向きの小型には機銃だけ（主砲を温存して、
+       砲台等が来たときに装填待ちで撃てない状態を作らない） */
+    var weapon=defenseAllyWeapon(target.kind);
+    var useCannon=weapon==="cannon";
     if(e.gunData){
-      var wantShell=(target.kind==="big"||target.kind==="walker")
-        ?"ap":"he";
+      var wantShell=defenseAllyShell(target.kind);
       if(e.gunData.shells.some(function(sh){return sh.id===wantShell;}))
         e.shellKey=wantShell;
     }
     var turretWorld=e.yaw+e.turretRel;
     var flyingTarget=target.kind==="drone"||target.kind==="flyer"||
       target.kind==="gunship"||target.kind==="gunshipBig";
-    if(e.reloadT<=0&&dist<(hunting?215:175)&&!(G.openingT>0)&&
-       !(flyingTarget&&dist<105)&&
+    /* 砲台・ロケット型は遠くにいるので、狩りに出ていない味方でも
+       215mまで主砲で撃つ。飛行する小型は近距離では機銃向きなので
+       主砲を温存するが、大型ガンシップは主砲向きなので除く */
+    var cannonRange=(hunting||target.kind==="turret"||
+      target.kind==="rocket")?215:175;
+    if(useCannon&&e.reloadT<=0&&dist<cannonRange&&!(G.openingT>0)&&
+       !(flyingTarget&&weapon==="mg"&&dist<105)&&
        Math.abs(wrapAngle(bearing-turretWorld))<0.05&&los){
       var shellVel=currentShell(e).velocity;
       var flight=dist/shellVel;
@@ -18954,8 +18982,9 @@ function updateDefenseAlly(e,dt){
       dir.normalize();
       fireTank(e,dir);
     }
-    /* 機銃：近くの敵へ見越しを付けて自動で撃つ（飛行・ドローン向き） */
-    if(dist<105){
+    /* 機銃：機銃が効く小型だけを、射線の通る近距離で撃つ。
+       砲台・重装・大型・ロケット型など主砲向きの敵には撃たない */
+    if(weapon==="mg"&&dist<105&&los){
       var mgFlight=dist/620;
       manualMgFire(e,new THREE.Vector3(
         tp.x+(target.vx||0)*mgFlight+rand(-0.5,0.5),
@@ -19662,6 +19691,36 @@ function runDefenseTests(){
     bottomFace.t+"mm 大型前面"+
     DEFENSE_CFG.kinds.gunshipBig.armor.front+"mm 大型下面"+
     bigBottomFace.t+"mm");
+  /* 味方AIの武器使い分け：機銃（貫通8mm）が効かない敵は主砲、
+     効く小型は機銃。弾種は大型・重装がAP、それ以外がHE */
+  var cannonKinds=["turret","walker","big","rocket","gunshipBig",
+    "shield","digger"];
+  var mgKinds=["bug","robot","drone","flyer","slime","mini","gunship"];
+  chk("味方AIの武器使い分け：砲台・重装・大型・ロケット等は主砲、"+
+    "小型・ドローン・飛行虫は機銃",
+    cannonKinds.every(function(k){
+      return defenseAllyWeapon(k)==="cannon";})&&
+    mgKinds.every(function(k){
+      return defenseAllyWeapon(k)==="mg";})&&
+    cannonKinds.concat(mgKinds).length===
+      Object.keys(DEFENSE_CFG.kinds).length&&
+    DEFENSE_CFG.kinds.turret.armor.front>mgPen&&
+    DEFENSE_CFG.kinds.walker.armor.front>mgPen&&
+    DEFENSE_CFG.kinds.big.armor.front>mgPen&&
+    mgKinds.every(function(k){
+      return DEFENSE_CFG.kinds[k].armor.front<mgPen;}),
+    "主砲向き "+cannonKinds.join("・")+"／機銃向き "+
+    mgKinds.join("・")+"（機銃貫通"+mgPen+"mm）");
+  chk("味方AIの弾種：大型・重装はAP、砲台・ロケット等はHE",
+    defenseAllyShell("big")==="ap"&&
+    defenseAllyShell("walker")==="ap"&&
+    defenseAllyShell("turret")==="he"&&
+    defenseAllyShell("rocket")==="he"&&
+    defenseAllyShell("gunshipBig")==="he"&&
+    defenseAllyShell("shield")==="he"&&
+    defenseAllyShell("digger")==="he",
+    "砲台正面"+DEFENSE_CFG.kinds.turret.armor.front+
+    "mmはAPが抜けないので爆風の効くHE");
   /* 大群用強化カスタム：8種類・最大3つ・効果は表示どおりの数値 */
   var boostSan=defenseBoostSanitize(
     ["mg","blast","reload","armor","mg","unknown"]);
