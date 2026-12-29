@@ -2967,7 +2967,7 @@
           <ol>
             <li>タイトルで「遊ぶ」を押して、まずゲームモードを選ぶ（最初は「箱庭バトル」がおすすめ。難易度は「やさしい」）</li>
             <li>「占領戦」はポイント（A〜E）の円の中に味方だけが入ると占領が進む。チケットは両軍300枚で、撃破で-5、ポイントを多く持つ間は相手が少しずつ減る。撃破されても5秒で自陣から復活できる。相手のチケットを0にすれば勝ち（10分で時間切れ判定）</li>
-            <li>「戦争モード」は味方軍団（戦車AI＋歩兵・装甲車）と一緒に拠点A→B→C→D→敵本拠地を順番に制圧する前線押し上げ戦。拠点を取るごとに増援と砲撃支援1回（左の「砲撃支援」ボタンで照準の地点へ斉射）。撃破されても最前線の拠点から復活できるがチケットが減り、尽きたら負け（1戦15〜20分・レベル1〜5）</li>
+            <li>「戦争モード」は味方軍団（戦車AI＋歩兵・装甲車）と一緒に拠点A→B→C→D→敵本拠地を順番に制圧する前線押し上げ戦。拠点を取るごとに増援と砲撃支援1回（左の「砲撃支援」ボタンで照準の地点へ斉射）。撃破されても最前線の拠点から復活できるがチケットが減り、尽きたら負け（1戦15〜20分・レベル1〜5）。敵の戦車・歩兵は拠点ごとの予備から後方補充されるが、予備が尽きれば来ない</li>
             <li>ステージには広いマップ（大草原1200×1200m・砂漠の谷1400×1000m・雪の平原1200×1200m）もある。両翼が広く、大きく回り込める</li>
             <li>次に出撃する戦車を選ぶ（最初は戦車Aか戦車B。作って保存した戦車も並ぶ）。戦闘前に改造したいときは「戦車をカスタマイズする」から設計モードに入れる。保存したら戦車選択に戻って、そのまま出撃できる</li>
             <li>出撃前に弾の種類と数を選んで「出撃する」</li>
@@ -4343,26 +4343,27 @@ var WAR_CFG={
   artilleryStart:1,artilleryMax:3,artilleryShells:8,
   artilleryBlast:36,artilleryRadius:11.5,artillerySpread:27,
   artilleryCooldown:8,enemyTankCap:9,
+  lightCap:42,infBatch:3,infSpawnInterval:9,
   levels:{
     lv1:{level:1,name:"入門",allyTanks:10,playerHp:150,tickets:320,
       diff:"easy",enemyHpMul:0.8,enemyPowerMul:0.8,lightMul:0.85,
-      garrison:[4,4,5,5,6],reserve:2,allyLight:14,
+      garrison:[4,4,5,5,6],reserve:2,infReserve:8,allyLight:14,
       rel:"味方10両・チケット多め。まずは前線の進め方に慣れよう"},
     lv2:{level:2,name:"初級",allyTanks:10,playerHp:140,tickets:300,
       diff:"easy",enemyHpMul:0.9,enemyPowerMul:0.9,lightMul:0.95,
-      garrison:[4,5,5,6,6],reserve:3,allyLight:14,
+      garrison:[4,5,5,6,6],reserve:3,infReserve:10,allyLight:14,
       rel:"守備隊が少し厚くなる。砲撃支援の使いどころを覚えよう"},
     lv3:{level:3,name:"中級",allyTanks:9,playerHp:125,tickets:280,
       diff:"normal",enemyHpMul:1,enemyPowerMul:1,lightMul:1,
-      garrison:[5,5,6,6,7],reserve:3,allyLight:13,
+      garrison:[5,5,6,6,7],reserve:3,infReserve:12,allyLight:13,
       rel:"味方9両・敵の照準も普通に当たる。正面から突っ込むと削られる"},
     lv4:{level:4,name:"上級",allyTanks:9,playerHp:110,tickets:250,
       diff:"normal",enemyHpMul:1.12,enemyPowerMul:1.1,lightMul:1.15,
-      garrison:[5,6,6,7,8],reserve:4,allyLight:12,
+      garrison:[5,6,6,7,8],reserve:4,infReserve:15,allyLight:12,
       rel:"奥の拠点は守備隊が厚い。歩兵と砲台を先に潰してから入ろう"},
     lv5:{level:5,name:"最難関",allyTanks:8,playerHp:100,tickets:220,
       diff:"hard",enemyHpMul:1.25,enemyPowerMul:1.2,lightMul:1.3,
-      garrison:[5,5,6,7,8],reserve:4,allyLight:12,
+      garrison:[5,5,6,7,8],reserve:4,infReserve:18,allyLight:12,
       rel:"味方8両・チケット少なめ・敵の照準が鋭い総力戦"}
   },
   /* 軽部隊：装甲は面ごとの厚さ(mm)。歩兵は機銃・HEで倒れ、
@@ -4426,7 +4427,16 @@ function warGarrisonPlan(lv,idx){
   if(lv>=5&&idx===4)rockets=2;
   return {tanks:cfg.garrison[idx],reserve:cfg.reserve,
     infantry:infantry,cars:cars,turrets:turrets,rockets:rockets,
+    /* 歩兵の予備枠：戦車より多めで、レベルと奥の拠点ほど多い */
+    infReserve:cfg.infReserve+idx*2,
     light:infantry+cars+turrets+rockets};
+}
+/* 敵歩兵の補充人数（純関数）：不足分・予備残り・軽部隊の
+   同時表示上限のうち一番小さい分だけ、まとめて数人ずつ送る。
+   予備が尽きれば0（もう来ない） */
+function warInfReinforceBatch(deficit,pool,displayedLight){
+  return Math.max(0,Math.min(WAR_CFG.infBatch,deficit,pool,
+    WAR_CFG.lightCap-displayedLight));
 }
 /* 占領の進み具合の割合（純関数）：味方が敵より多く円に入っている
    間だけ進み、差が大きいほど速い。競合・不在では少しずつ戻る */
@@ -20255,6 +20265,9 @@ function warSpawnGarrison(idx,initial){
   var cp=ws.points[idx];
   var survivors=warEnemyTanksAlive();
   if(initial){
+    /* 拠点ごとの予備枠（戦車・歩兵）。前の拠点の残りは引き継がない */
+    ws.enemyInfPool=plan.infReserve;
+    ws.infSpawnT=6;
     ws.enemyPool=Math.max(0,plan.tanks+plan.reserve-survivors);
     var want=Math.max(0,plan.tanks-survivors);
     for(var i=0;i<want&&ws.enemyPool>0;i++){
@@ -20358,6 +20371,21 @@ function warSpawnEnemyTank(idx,atPoint){
   spawnParticles(p.x,1.2,p.z,18,0xff8a70,4,0.7,3,2);
   return foe;
 }
+/* 敵歩兵の増援：拠点の後方にまとめて現れ、守備位置まで歩いて来る */
+function warSpawnEnemyInfantry(idx,count){
+  var cp=warState.points[idx];
+  var baseX=clamp(cp.x+rand(-60,60),-(worldHX-12),worldHX-12);
+  var baseZ=Math.max(cp.z-rand(48,66),-(worldHZ-10));
+  for(var i=0;i<count;i++){
+    var x=clamp(baseX+(i-(count-1)/2)*3.2+rand(-1.5,1.5),
+      -(worldHX-12),worldHX-12);
+    var z=baseZ-(i%2)*3;
+    var u=makeWarUnit("infantry","enemy",x,z,idx);
+    u.spawnProtectT=2.5;
+    spawnParticles(x,1,z,8,0xff8a70,3,0.6,2.4,2);
+  }
+  return count;
+}
 function warSpawnAllyLight(kind,atStart){
   var front=warFrontline();
   var x,z;
@@ -20459,7 +20487,8 @@ function setupWar(){
     ticketsMax:tickets,t:0,done:false,reason:"",boosts:boosts,
     boostFx:boostFx,artillery:WAR_CFG.artilleryStart,artyCoolT:0,
     artyQueue:null,killsTotal:0,hitsPlayer:0,respawnT:0,hudT:0,
-    enemyPool:0,enemySpawnT:0,lightSpawnT:0,playerWeight:20,
+    enemyPool:0,enemySpawnT:0,enemyInfPool:0,infSpawnT:0,
+    lightSpawnT:0,playerWeight:20,
     avoidKeys:[],newClear:false};
   warState.playerWeight=playerWeightFor(player.veh.key);
   /* 味方：機銃貸与＋味方AIは弾薬無制限。自車は補給ポイントで補充 */
@@ -20526,6 +20555,9 @@ function finishWar(win,reason){
 function warOnKill(t,shooter){
   var ws=warState;
   if(ws&&t.team==="enemy")ws.killsTotal++;
+  /* 敵歩兵が減ったら、予備からの補充を早める */
+  if(ws&&!ws.done&&t.team==="enemy"&&t.kind==="infantry")
+    ws.infSpawnT=Math.min(ws.infSpawnT||0,4);
   var p=tankPos(t);
   var big=t.kind==="turret"||t.kind==="rocket"||t.kind==="car";
   if(t.model.aimLine)t.model.aimLine.visible=false;
@@ -21123,6 +21155,28 @@ function updateWar(dt){
           "の後方から戦車が接近","hurt",true);
       }
     }
+    /* 敵歩兵の補充（拠点ごとの予備枠から、後方へまとめて数人ずつ。
+       軽部隊の同時表示上限を超えず、予備が尽きれば来ない） */
+    var infAlivePoint=warUnits.filter(function(u){
+      return u.alive&&u.team==="enemy"&&u.kind==="infantry"&&
+        u.pointIdx===ws.idx;}).length;
+    var infDeficit=plan.infantry-infAlivePoint;
+    if(infDeficit>0&&ws.enemyInfPool>0){
+      ws.infSpawnT-=dt;
+      if(ws.infSpawnT<=0){
+        var batch=warInfReinforceBatch(infDeficit,ws.enemyInfPool,
+          warUnits.length);
+        if(batch>0){
+          ws.enemyInfPool-=batch;
+          ws.infSpawnT=WAR_CFG.infSpawnInterval;
+          warSpawnEnemyInfantry(ws.idx,batch);
+          addLog("<span class='res'>敵の増援</span> 拠点"+
+            (warCurrentPoint().id==="HQ"?"本拠地":warCurrentPoint().id)+
+            "の後方から歩兵"+batch+"人が接近（予備残り"+
+            ws.enemyInfPool+"）","hurt",true);
+        }else ws.infSpawnT=2; /* 上限いっぱい：空くまで待つ */
+      }
+    }
     /* 味方軽部隊の補充（前線の後ろから駆けつける） */
     ws.lightSpawnT-=dt;
     if(ws.lightSpawnT<=0){
@@ -21339,8 +21393,35 @@ function runWarTests(){
     }
   }
   chk("同時に出るのは戦車20両＋軽部隊40程度まで",
-    maxTanks<=20&&maxLight<=42,
-    "最大 戦車"+maxTanks+"両・軽部隊"+maxLight+"体");
+    maxTanks<=20&&maxLight<=WAR_CFG.lightCap,
+    "最大 戦車"+maxTanks+"両・軽部隊"+maxLight+"体（上限"+
+    WAR_CFG.lightCap+"）");
+  var infResOk=true;
+  for(var lv3=1;lv3<=5;lv3++){
+    for(var pi2=0;pi2<5;pi2++){
+      var plan2=warGarrisonPlan(lv3,pi2);
+      if(plan2.infReserve<=plan2.reserve)infResOk=false;
+      if(pi2>0&&plan2.infReserve<=
+         warGarrisonPlan(lv3,pi2-1).infReserve)infResOk=false;
+      if(lv3>1&&plan2.infReserve<=
+         warGarrisonPlan(lv3-1,pi2).infReserve)infResOk=false;
+    }
+  }
+  chk("歩兵の予備は戦車より多く、レベル・奥の拠点ほど多い",
+    infResOk,
+    "Lv1拠点A "+warGarrisonPlan(1,0).infReserve+"人／Lv5本拠地 "+
+    warGarrisonPlan(5,4).infReserve+"人（戦車予備は"+
+    warGarrisonPlan(1,0).reserve+"〜"+warGarrisonPlan(5,4).reserve+
+    "両）");
+  chk("歩兵補充は数人ずつ・予備と同時表示上限を超えず尽きれば来ない",
+    warInfReinforceBatch(10,10,0)===WAR_CFG.infBatch&&
+    warInfReinforceBatch(2,10,0)===2&&
+    warInfReinforceBatch(10,1,0)===1&&
+    warInfReinforceBatch(10,0,0)===0&&
+    warInfReinforceBatch(0,10,0)===0&&
+    warInfReinforceBatch(10,10,WAR_CFG.lightCap)===0&&
+    warInfReinforceBatch(10,10,WAR_CFG.lightCap-1)===1,
+    "1回最大"+WAR_CFG.infBatch+"人・上限"+WAR_CFG.lightCap+"体");
   var deepOk=true;
   for(var lv2=1;lv2<=5;lv2++){
     var g=warLevelCfg(lv2).garrison;
